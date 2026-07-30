@@ -29,17 +29,64 @@ const Patient = mongoose.model("Patient", patientSchema);
 app.get("/", (req, res) => {
   res.send("🚀 CareBridge Backend Running...");
 });
-const patientSchema = new mongoose.Schema({
-  patientId: String,
-  name: String,
-  email: String,
-  password: String,
-  phone: Number,
-  age: Number,
-  gender: String,
-  bloodGroup: String,
-  medicalHistory: String,
+
+app.post("/register", async (req, res) => {
+  try {
+
+    const {
+      name,
+      email,
+      phone,
+      password,
+      age,
+      gender,
+      bloodGroup,  medicalHistory,    } = req.body;
+
+    const existingPatient = await Patient.findOne({ email });
+
+    if (existingPatient) {
+      return res.status(400).json({
+        success: false,
+        message: "Email already registered",
+      });
+    }
+
+    const totalPatients = await Patient.countDocuments();
+
+    const patientId = "PAT" + String(totalPatients + 1).padStart(3, "0");
+
+    const hashedPassword = await bcrypt.hash(password, 10);
+
+    const patient = new Patient({
+      patientId,
+      name,
+      email,
+      phone,
+      password: hashedPassword,
+      age,
+      gender,
+      bloodGroup,
+      medicalHistory,
+    });
+
+    await patient.save();
+
+    res.status(201).json({
+      success: true,
+      message: "Registration Successful",
+      patient,
+    });
+
+  } catch (error) {
+
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+
+  }
 });
+
 app.post("/login", async (req, res) => {
   try {
     const { email, password } = req.body;

@@ -25,9 +25,8 @@ export default function Login() {
     try {
 
       const res = await axios.post(
-        "http://localhost:5000/api/auth/login",
-        loginData
-      );
+        "http://localhost:5000/login",
+        loginData );
 
       localStorage.setItem(
         "token",
@@ -41,7 +40,7 @@ export default function Login() {
 
       alert("Login Successful");
 
-      router.push("/patient/dashboard");
+      router.push("/patientdash");
 
     } catch (error) {
 
