@@ -23,8 +23,15 @@ const patientSchema = new mongoose.Schema({
   gender: String,
   bloodGroup: String,
   medicalHistory: String,
+ 
 });
 const Patient = mongoose.model("Patient", patientSchema);
+
+const loginlogschema=new mongoose.Schema({
+  PatientId:String,
+  name:String,
+  email:String});
+const LoginLog=mongoose.model("LoginLog",loginlogschema);
 
 app.get("/", (req, res) => {
   res.send("🚀 CareBridge Backend Running...");
@@ -40,7 +47,7 @@ app.post("/register", async (req, res) => {
       password,
       age,
       gender,
-      bloodGroup,  medicalHistory,    } = req.body;
+      bloodGroup,  medicalHistory   } = req.body;
 
     const existingPatient = await Patient.findOne({ email });
 
@@ -70,6 +77,13 @@ app.post("/register", async (req, res) => {
     });
 
     await patient.save();
+
+     const loginlog=new LoginLog({
+      PatientId:patient.patientId,
+      name:patient.name,
+      email:patient.email
+    });
+    await loginlog.save();
 
     res.status(201).json({
       success: true,
@@ -110,11 +124,85 @@ app.post("/login", async (req, res) => {
         message: "Invalid Password",
       });
     }
-
-    // Login Success
+     const loginlog=new LoginLog({
+      PatientId:patient.patientId,
+      name:patient.name,
+      email:patient.email
+    });
+    await loginlog.save();
+   
     res.status(200).json({
       success: true,
       message: "Login Successful",
+      patient,
+    });
+
+  } catch (error) {
+
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+
+  }
+});
+
+// Get Last Login User
+
+app.get("/lastlogin", async (req, res) => {
+  try {
+
+    const lastLogin = await LoginLog.findOne().sort({ _id: -1 });
+
+    if (!lastLogin) {
+      return res.status(404).json({
+        success: false,
+        message: "No Login Found"
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      patient: lastLogin
+    });
+
+  } catch (error) {
+
+    res.status(500).json({
+      success: false,
+      message: error.message
+    });
+
+  }
+});
+
+app.get("/patient/profile", async (req, res) => {
+  try {
+
+    // Get the last logged-in patient
+    const lastLogin = await LoginLog.findOne().sort({ _id: -1 });
+
+    if (!lastLogin) {
+      return res.status(404).json({
+        success: false,
+        message: "No login found",
+      });
+    }
+
+    // Find full patient details
+    const patient = await Patient.findOne({
+      patientId: lastLogin.PatientId,
+    }).select("-password");
+
+    if (!patient) {
+      return res.status(404).json({
+        success: false,
+        message: "Patient not found",
+      });
+    }
+
+    res.status(200).json({
+      success: true,
       patient,
     });
 
