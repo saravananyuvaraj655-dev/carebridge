@@ -33,6 +33,22 @@ const loginlogschema=new mongoose.Schema({
   email:String});
 const LoginLog=mongoose.model("LoginLog",loginlogschema);
 
+const symptomSchema = new mongoose.Schema({
+  patientId: String,
+  patientName: String,
+  symptoms: [String],
+  duration: String,
+  severity: Number,
+  medication: String,
+  notes: String,
+  createdAt: {
+    type: Date,
+    default: Date.now,
+  },
+});
+
+const Symptom = mongoose.model("Symptom", symptomSchema);
+
 app.get("/", (req, res) => {
   res.send("🚀 CareBridge Backend Running...");
 });
@@ -204,6 +220,69 @@ app.get("/patient/profile", async (req, res) => {
     res.status(200).json({
       success: true,
       patient,
+    });
+
+  } catch (error) {
+
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+
+  }
+});
+
+app.post("/symptoms", async (req, res) => {
+  try {
+
+    const {
+      symptoms,
+      duration,
+      severity,
+      medication,
+      notes,
+    } = req.body;
+
+    // Last Logged In Patient
+    const lastLogin = await LoginLog.findOne().sort({ _id: -1 });
+
+    if (!lastLogin) {
+      return res.status(404).json({
+        success: false,
+        message: "No Patient Logged In",
+      });
+    }
+
+    // Full Patient Details
+    const patient = await Patient.findOne({
+      patientId: lastLogin.PatientId,
+    });
+
+    if (!patient) {
+      return res.status(404).json({
+        success: false,
+        message: "Patient Not Found",
+      });
+    }
+
+    // Save Symptoms
+    const symptom = new Symptom({
+      patientId: patient.patientId,
+      patientName: patient.name,
+
+      symptoms,
+      duration,
+      severity,
+      medication,
+      notes,
+    });
+
+    await symptom.save();
+
+    res.status(201).json({
+      success: true,
+      message: "Symptoms Saved Successfully",
+      symptom,
     });
 
   } catch (error) {
