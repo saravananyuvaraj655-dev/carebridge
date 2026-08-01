@@ -2,9 +2,9 @@ const express = require("express");
 const mongoose = require("mongoose");
 const cors = require("cors");
 const bcrypt = require("bcryptjs");
-
+const axios = require("axios");
 const app = express();
-
+const diseaseInfo = require("./diseaseInfo");
 app.use(cors());
 app.use(express.json());
 
@@ -48,6 +48,33 @@ const symptomSchema = new mongoose.Schema({
 });
 
 const Symptom = mongoose.model("Symptom", symptomSchema);
+
+const predictionSchema = new mongoose.Schema({
+
+    patientId:String,
+
+    patientName:String,
+
+    symptoms:[String],
+
+    predictions:[
+        {
+            disease:String,
+            confidence:Number
+        }
+    ],
+
+    createdAt:{
+        type:Date,
+        default:Date.now
+    }
+
+});
+
+const Prediction=mongoose.model(
+"Prediction",
+predictionSchema
+);
 
 app.get("/", (req, res) => {
   res.send("🚀 CareBridge Backend Running...");
@@ -293,6 +320,86 @@ app.post("/symptoms", async (req, res) => {
     });
 
   }
+});
+
+app.post("/predictDisease",async(req,res)=>{
+
+try{
+
+const {symptoms}=req.body;
+
+const lastLogin = await LoginLog.findOne().sort({ _id: -1 });
+
+if (!lastLogin) {
+  return res.status(404).json({
+    success: false,
+    message: "No Login Found"
+  });
+}
+
+// Get Patient Details
+const patient = await Patient.findOne({
+  patientId: lastLogin.PatientId
+});
+
+if (!patient) {
+  return res.status(404).json({
+    success: false,
+    message: "Patient Not Found"
+  });
+}
+
+// Call Python API
+const response=await axios.post(
+"http://127.0.0.1:8000/predict",
+{
+symptoms
+}
+);
+const enhancedPredictions =
+response.data.predictions.map(item => ({
+    ...item,
+    ...(diseaseInfo[item.disease] || {
+        description:
+        "Information unavailable.",
+        specialist:
+        "General Physician",
+        severity:
+        "Unknown",
+        precautions: []
+    })
+}));
+
+const prediction=new Prediction({
+patientId:patient.patientId,
+patientName:patient.name,
+symptoms,
+predictions: enhancedPredictions
+});
+
+await prediction.save();
+
+res.json({
+
+success:true,
+
+predictions:enhancedPredictions
+
+});
+
+}
+catch(err){
+
+res.status(500).json({
+
+success:false,
+
+message:err.message
+
+});
+
+}
+
 });
 
 const PORT = 5000;
