@@ -169,7 +169,7 @@ const symptomList = [
 const handleSubmit = async () => {
   try {
 
-    // Validation
+
     if (formData.symptoms.length === 0) {
       alert("Please select at least one symptom.");
       return;
@@ -294,13 +294,13 @@ const handleSubmit = async () => {
         <Autocomplete
           multiple
           options={symptomList}
-          value={formData.symptoms}
+         
           onChange={(e, value) =>
-            setFormData({
-              ...formData,
-              symptoms: value,
-            })
-          }
+  setFormData({
+    ...formData,
+    symptoms: value.map(item => item.value)
+  })
+}
           renderTags={(value, getTagProps) =>
             value.map((option, index) => (
               <Chip
