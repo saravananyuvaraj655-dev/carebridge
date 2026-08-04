@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/router";
-
+import axios from "axios";
 import {
   Box,
   Paper,
@@ -18,7 +18,6 @@ import PsychologyIcon from "@mui/icons-material/Psychology";
 import MedicalServicesIcon from "@mui/icons-material/MedicalServices";
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
-
 export default function DiseasePrediction() {
 
   const router = useRouter();
@@ -54,21 +53,11 @@ export default function DiseasePrediction() {
 
   };
 
-  const handleContinue = () => {
+ const handleContinue = async () => {
 
-    if (predictions.length > 0) {
-
-      localStorage.setItem(
-        "selectedDisease",
-        JSON.stringify(predictions[0])
-      );
-
-    }
-
-    router.push("/riskassessment");
-
-  };
-
+  await axios.post("http://localhost:5000/riskAssessment", {  severity: 7});
+  router.push("/riskassessment");
+};
   if (loading) {
 
     return (
@@ -218,9 +207,7 @@ export default function DiseasePrediction() {
 
                     <Chip
                       color={getColor(item.confidence)}
-                      label={`${item.confidence}%`}
-                    />
-
+                      label={`${item.confidence}%`}/>
                   </Box>
 
                   <LinearProgress

@@ -294,7 +294,9 @@ const handleSubmit = async () => {
         <Autocomplete
           multiple
           options={symptomList}
-         
+          value={symptomList.filter(item =>
+  formData.symptoms.includes(item.value)
+)}
           onChange={(e, value) =>
   setFormData({
     ...formData,
