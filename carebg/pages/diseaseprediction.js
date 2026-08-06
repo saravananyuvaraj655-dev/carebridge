@@ -143,405 +143,527 @@ sx={{mt:4}}
     );
 
   }
-
-  return(
-
-<Box
-sx={{
-bgcolor:"#F5F8FC",
-minHeight:"100vh",
-p:5
-}}
->
-
-<Fade
-in={!loading}
-timeout={800}
->
-
-<Box>
-
-<Paper
-sx={{
-maxWidth:950,
-mx:"auto",
-borderRadius:5,
-p:5
-}}
->
-
-<Typography
-variant="h4"
-fontWeight="bold"
-color="primary"
->
-
-🤖 AI Disease Prediction
-
-</Typography>
-<Typography
-  color="text.secondary"
-  mt={1}
-  mb={5}
->
-  Based on the symptoms entered,
-  CareBridge AI predicts the following
-  possible diseases.
-</Typography>
-</Paper>
-{/* Top 3 Disease Predictions */}
-
-<Stack spacing={3}>
-
-  {predictions.map((item, index) => (
-
-    <Paper
-      key={index}
-      elevation={2}
-      sx={{
-        p: 3,
-        borderRadius: 4,
-      }}
-    >
-
-      <Box
-        display="flex"
-        justifyContent="space-between"
-        alignItems="center"
+return (
+  <Box
+    sx={{
+      minHeight: "100vh",
+      bgcolor: "#F3F7FC",
+      display: "flex",
+      justifyContent: "center",
+      alignItems: "center",
+      px: 2,
+      py: 2,
+    }}
+  >
+    <Fade in={!loading} timeout={700}>
+      <Paper
+        elevation={3}
+        sx={{
+          width: "100%",
+          maxWidth: 1200,
+          borderRadius: 4,
+          p: { xs: 2, md: 3 },
+        }}
       >
+        {/* HEADER */}
 
-        <Box>
+        <Box
+          sx={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            mb: 2,
+            borderBottom: "1px solid #e5e7eb",
+            pb: 2,
+          }}
+        >
+          <Box>
+            <Typography
+              variant="h4"
+              fontWeight="bold"
+              color="primary"
+              sx={{
+                fontSize: { xs: 23, md: 30 },
+              }}
+            >
+              🤖 AI Disease Prediction
+            </Typography>
 
-          <Typography
-            variant="h6"
-            fontWeight="bold"
-          >
+            <Typography
+              color="text.secondary"
+              sx={{
+                fontSize: 14,
+                mt: 0.5,
+              }}
+            >
+              CareBridge AI health analysis based on the symptoms entered.
+            </Typography>
+          </Box>
 
-            {index === 0 && "🥇 "}
-            {index === 1 && "🥈 "}
-            {index === 2 && "🥉 "}
-
-            {item.disease}
-
-          </Typography>
-
-          <Typography color="text.secondary">
-            Prediction Confidence
-          </Typography>
-
+          {diseaseInfo && (
+            <Chip
+              label={`${diseaseInfo.risk} Risk`}
+              color={
+                diseaseInfo.risk === "High"
+                  ? "error"
+                  : diseaseInfo.risk === "Medium"
+                  ? "warning"
+                  : "success"
+              }
+              sx={{
+                fontWeight: "bold",
+              }}
+            />
+          )}
         </Box>
 
-        <Chip
-          label={`${item.confidence}%`}
-          color={getColor(item.confidence)}
+        {/* MAIN TWO COLUMNS */}
+
+        <Box
           sx={{
-            fontWeight: "bold",
-            fontSize: 15,
+            display: "grid",
+            gridTemplateColumns: {
+              xs: "1fr",
+              md: "1fr 1fr",
+            },
+            gap: 2,
           }}
-        />
+        >
+          {/* ================= LEFT ================= */}
 
-      </Box>
+          <Box>
+            {/* TOP PREDICTION */}
 
-      <LinearProgress
-        variant="determinate"
-        value={item.confidence}
-        color={getColor(item.confidence)}
-        sx={{
-          mt: 2,
-          height: 10,
-          borderRadius: 5,
-        }}
-      />
+            {predictions.length > 0 && (
+              <Paper
+                variant="outlined"
+                sx={{
+                  p: 2,
+                  borderRadius: 3,
+                  mb: 2,
+                }}
+              >
+                <Typography
+                  color="text.secondary"
+                  fontSize={13}
+                  fontWeight="bold"
+                >
+                  🥇 TOP PREDICTION
+                </Typography>
 
-    </Paper>
+                <Box
+                  display="flex"
+                  justifyContent="space-between"
+                  alignItems="center"
+                  mt={1}
+                >
+                  <Typography
+                    variant="h5"
+                    fontWeight="bold"
+                  >
+                    {predictions[0].disease}
+                  </Typography>
 
-  ))}
+                  <Chip
+                    label={`${predictions[0].confidence}%`}
+                    color={getColor(
+                      predictions[0].confidence
+                    )}
+                    sx={{
+                      fontWeight: "bold",
+                    }}
+                  />
+                </Box>
 
-</Stack>
+                <LinearProgress
+                  variant="determinate"
+                  value={predictions[0].confidence}
+                  color={getColor(
+                    predictions[0].confidence
+                  )}
+                  sx={{
+                    mt: 1.5,
+                    height: 7,
+                    borderRadius: 5,
+                  }}
+                />
+              </Paper>
+            )}
 
-{/* Symptoms Entered */}
+            {/* OTHER PREDICTIONS */}
 
-<Paper
-  sx={{
-    mt: 5,
-    p: 3,
-    borderRadius: 4,
-    boxShadow: 2,
-  }}
->
+            <Paper
+              variant="outlined"
+              sx={{
+                p: 2,
+                borderRadius: 3,
+                mb: 2,
+              }}
+            >
+              <Typography
+                fontWeight="bold"
+                mb={1}
+              >
+                📊 Other Possible Predictions
+              </Typography>
 
-  <Box
-    display="flex"
-    alignItems="center"
-    mb={2}
-  >
+              {predictions
+                .slice(1, 3)
+                .map((item, index) => (
+                  <Box
+                    key={index}
+                    sx={{
+                      display: "flex",
+                      justifyContent:
+                        "space-between",
+                      alignItems: "center",
+                      py: 0.8,
+                      borderBottom:
+                        index === 0
+                          ? "1px solid #eee"
+                          : "none",
+                    }}
+                  >
+                    <Typography>
+                      {index === 0
+                        ? "🥈"
+                        : "🥉"}{" "}
+                      {item.disease}
+                    </Typography>
 
-    <VaccinesIcon
-      color="primary"
-      sx={{ mr: 1 }}
-    />
+                    <Chip
+                      label={`${item.confidence}%`}
+                      size="small"
+                      color={getColor(
+                        item.confidence
+                      )}
+                    />
+                  </Box>
+                ))}
+            </Paper>
 
-    <Typography
-      variant="h6"
-      fontWeight="bold"
-    >
-      Symptoms Entered
-    </Typography>
+            {/* SYMPTOMS */}
 
-  </Box>
+            <Paper
+              variant="outlined"
+              sx={{
+                p: 2,
+                borderRadius: 3,
+              }}
+            >
+              <Box
+                display="flex"
+                alignItems="center"
+                mb={1}
+              >
+                <VaccinesIcon
+                  color="primary"
+                  sx={{
+                    mr: 1,
+                    fontSize: 20,
+                  }}
+                />
 
-  <Typography
-    color="text.secondary"
-    mb={2}
-  >
-    The following symptoms were selected for AI analysis.
-  </Typography>
+                <Typography fontWeight="bold">
+                  Symptoms Entered
+                </Typography>
+              </Box>
 
-  <Box
-    sx={{
-      display: "flex",
-      flexWrap: "wrap",
-      gap: 1,
-    }}
-  >
+              <Box
+                sx={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: 0.7,
+                }}
+              >
+                {symptoms.length > 0 ? (
+                  symptoms.map(
+                    (symptom, index) => (
+                      <Chip
+                        key={index}
+                        size="small"
+                        label={symptom
+                          .replace(/_/g, " ")
+                          .replace(
+                            /\b\w/g,
+                            (letter) =>
+                              letter.toUpperCase()
+                          )}
+                        color="primary"
+                        variant="outlined"
+                      />
+                    )
+                  )
+                ) : (
+                  <Typography
+                    color="text.secondary"
+                    fontSize={14}
+                  >
+                    No symptoms available
+                  </Typography>
+                )}
+              </Box>
+            </Paper>
+          </Box>
 
-    {symptoms.length > 0 ? (
+          {/* ================= RIGHT ================= */}
 
-      symptoms.map((symptom, index) => (
+          <Box>
+            {/* DISEASE DESCRIPTION */}
 
-        <Chip
-          key={index}
-          label={symptom.replace(/_/g, " ")}
-          color="primary"
-          variant="outlined"
-        />
+            <Paper
+              variant="outlined"
+              sx={{
+                p: 2,
+                borderRadius: 3,
+                mb: 2,
+              }}
+            >
+              <Box
+                display="flex"
+                alignItems="center"
+                mb={1}
+              >
+                <CoronavirusIcon
+                  color="error"
+                  sx={{
+                    mr: 1,
+                    fontSize: 20,
+                  }}
+                />
 
-      ))
+                <Typography fontWeight="bold">
+                  Disease Information
+                </Typography>
+              </Box>
 
-    ) : (
+              <Typography
+                color="text.secondary"
+                fontSize={14}
+                lineHeight={1.6}
+              >
+                {diseaseInfo?.description ||
+                  "Disease information is not available."}
+              </Typography>
+            </Paper>
 
-      <Typography color="error">
-        No symptoms available.
-      </Typography>
+            {/* RISK + SPECIALIST */}
 
-    )}
+            <Paper
+              variant="outlined"
+              sx={{
+                p: 2,
+                borderRadius: 3,
+                mb: 2,
+              }}
+            >
+              <Box
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr",
+                  gap: 2,
+                }}
+              >
+                {/* RISK */}
 
-  </Box>
-</Paper>
-{/* Disease Description */}
+                <Box>
+                  <Typography
+                    fontWeight="bold"
+                    fontSize={14}
+                  >
+                    🛡️ AI Risk Level
+                  </Typography>
 
-<Paper
-  sx={{
-    mt: 5,
-    p: 4,
-    borderRadius: 4,
-    boxShadow: 2,
-  }}
->
-  <Box display="flex" alignItems="center" mb={2}>
-    <CoronavirusIcon
-      color="error"
-      sx={{ mr: 1 }}
-    />
+                  <Chip
+                    label={
+                      diseaseInfo?.risk ||
+                      "Unknown"
+                    }
+                    color={
+                      diseaseInfo?.risk ===
+                      "High"
+                        ? "error"
+                        : diseaseInfo?.risk ===
+                          "Medium"
+                        ? "warning"
+                        : "success"
+                    }
+                    size="small"
+                    sx={{
+                      mt: 1,
+                      fontWeight: "bold",
+                    }}
+                  />
+                </Box>
 
-    <Typography
-      variant="h6"
-      fontWeight="bold"
-    >
-      Disease Description
-    </Typography>
-  </Box>
+                {/* SPECIALIST */}
 
-  <Typography
-    color="text.secondary"
-    lineHeight={2}
-  >
-    {diseaseInfo?.description ||
-      "Disease information is not available."}
-  </Typography>
-</Paper>
+                <Box>
+                  <Typography
+                    fontWeight="bold"
+                    fontSize={14}
+                  >
+                    🩺 Recommended Specialist
+                  </Typography>
 
-{/* AI Risk Level */}
+                  <Typography
+                    color="primary"
+                    fontWeight="bold"
+                    mt={1}
+                    fontSize={15}
+                  >
+                    {diseaseInfo?.specialist ||
+                      "General Physician"}
+                  </Typography>
+                </Box>
+              </Box>
+            </Paper>
 
-<Paper
-  sx={{
-    mt: 4,
-    p: 4,
-    borderRadius: 4,
-    boxShadow: 2,
-  }}
->
-  <Box
-    display="flex"
-    justifyContent="space-between"
-    alignItems="center"
-  >
-    <Typography
-      variant="h6"
-      fontWeight="bold"
-    >
-      AI Risk Assessment
-    </Typography>
+            {/* PRECAUTIONS */}
 
-    <Chip
-      label={diseaseInfo?.risk || "Unknown"}
-      color={
-        diseaseInfo?.risk === "High"
-          ? "error"
-          : diseaseInfo?.risk === "Medium"
-          ? "warning"
-          : "success"
-      }
-      sx={{
-        fontWeight: "bold",
-        fontSize: 15,
-        px: 1,
-      }}
-    />
-  </Box>
+            <Paper
+              variant="outlined"
+              sx={{
+                p: 2,
+                borderRadius: 3,
+              }}
+            >
+              <Typography
+                fontWeight="bold"
+                mb={1}
+              >
+                💊 Recommended Precautions
+              </Typography>
 
-  <LinearProgress
-    variant="determinate"
-    value={
-      diseaseInfo?.risk === "High"
-        ? 100
-        : diseaseInfo?.risk === "Medium"
-        ? 65
-        : 30
-    }
-    color={
-      diseaseInfo?.risk === "High"
-        ? "error"
-        : diseaseInfo?.risk === "Medium"
-        ? "warning"
-        : "success"
-    }
-    sx={{
-      mt: 3,
-      height: 10,
-      borderRadius: 5,
-    }}
-  />
+              {diseaseInfo?.precautions?.length ? (
+                diseaseInfo.precautions.map(
+                  (item, index) => (
+                    <Box
+                      key={index}
+                      sx={{
+                        display: "flex",
+                        alignItems: "center",
+                        py: 0.35,
+                      }}
+                    >
+                      <Typography
+                        sx={{
+                          color: "success.main",
+                          mr: 1,
+                          fontWeight: "bold",
+                        }}
+                      >
+                        ✓
+                      </Typography>
 
-  <Typography
-    mt={3}
-    color="text.secondary"
-  >
-    {diseaseInfo?.risk === "High" &&
-      "Immediate medical consultation is recommended."}
+                      <Typography
+                        fontSize={14}
+                      >
+                        {item}
+                      </Typography>
+                    </Box>
+                  )
+                )
+              ) : (
+                <Typography
+                  color="text.secondary"
+                  fontSize={14}
+                >
+                  No precautions available.
+                </Typography>
+              )}
+            </Paper>
+          </Box>
+        </Box>
 
-    {diseaseInfo?.risk === "Medium" &&
-      "Consult a doctor within 24 hours for further evaluation."}
+        {/* RISK MESSAGE */}
 
-    {diseaseInfo?.risk === "Low" &&
-      "No immediate medical emergency detected. Continue monitoring your symptoms."}
-  </Typography>
-</Paper>
+        {diseaseInfo && (
+          <Box
+            sx={{
+              mt: 2,
+              px: 2,
+              py: 1.3,
+              borderRadius: 2,
+              bgcolor:
+                diseaseInfo.risk === "High"
+                  ? "#FFF1F1"
+                  : diseaseInfo.risk ===
+                    "Medium"
+                  ? "#FFF8E1"
+                  : "#EDF7ED",
+            }}
+          >
+            <Typography
+              textAlign="center"
+              fontSize={14}
+              fontWeight="500"
+            >
+              {diseaseInfo.risk ===
+                "High" &&
+                "⚠️ High-risk condition detected. Medical consultation is strongly recommended."}
 
-{/* Recommended Specialist */}
+              {diseaseInfo.risk ===
+                "Medium" &&
+                "⚠️ Moderate risk detected. Consider consulting a healthcare professional."}
 
-<Paper
-  sx={{
-    mt: 4,
-    p: 4,
-    borderRadius: 4,
-    boxShadow: 2,
-  }}
->
-  <Box
-    display="flex"
-    alignItems="center"
-    mb={2}
-  >
-    <LocalHospitalIcon
-      color="primary"
-      sx={{ mr: 1 }}
-    />
+              {diseaseInfo.risk ===
+                "Low" &&
+                "✓ No immediate medical emergency detected. Continue monitoring your symptoms."}
+            </Typography>
+          </Box>
+        )}
 
-    <Typography
-      variant="h6"
-      fontWeight="bold"
-    >
-      Recommended Specialist
-    </Typography>
-  </Box>
+        {/* BUTTON */}
 
-  <Typography
-    variant="h5"
-    color="primary"
-    fontWeight="bold"
-  >
-    👨‍⚕️ {diseaseInfo?.specialist || "General Physician"}
-  </Typography>
+        <Box
+          sx={{
+            display: "flex",
+            justifyContent: "center",
+            mt: 2,
+          }}
+        >
+          <Box
+            component="button"
+            onClick={() =>
+              router.push("/appointments")
+            }
+            sx={{
+              border: "none",
+              bgcolor: "#1976d2",
+              color: "white",
+              px: 5,
+              py: 1.4,
+              borderRadius: 2,
+              fontSize: 15,
+              fontWeight: "bold",
+              cursor: "pointer",
 
-  <Typography
-    mt={2}
-    color="text.secondary"
-  >
-    Based on the AI prediction, CareBridge recommends
-    consulting the above specialist for proper diagnosis
-    and treatment.
-  </Typography>
-</Paper>
+              "&:hover": {
+                bgcolor: "#125aa3",
+              },
+            }}
+          >
+            🏥 Book Appointment
+          </Box>
+        </Box>
 
-{/* Recommended Precautions */}
+        {/* DISCLAIMER */}
 
-<Paper
-  sx={{
-    mt: 4,
-    p: 4,
-    borderRadius: 4,
-    boxShadow: 2,
-  }}
->
-  <Typography
-    variant="h6"
-    fontWeight="bold"
-    mb={3}
-  >
-    💊 Recommended Precautions
-  </Typography>
-
-  {diseaseInfo?.precautions?.length ? (
-
-    diseaseInfo.precautions.map((item, index) => (
-
-      <Box
-        key={index}
-        display="flex"
-        alignItems="center"
-        mb={2}
-      >
-        <Chip
-          color="success"
-          size="small"
-          label="✔"
-          sx={{ mr: 2 }}
-        />
-
-        <Typography>
-          {item}
+        <Typography
+          sx={{
+            textAlign: "center",
+            mt: 1.5,
+            fontSize: 11,
+            color: "text.secondary",
+          }}
+        >
+          AI-generated preliminary screening only.
+          This information is not a medical diagnosis.
         </Typography>
-      </Box>
-
-    ))
-
-  ) : (
-
-    <Typography color="text.secondary">
-      No precautions available.
-    </Typography>
-
-  )}
-
-</Paper>
-
-</Box>
-
-</Fade>
-
-</Box>
-
+      </Paper>
+    </Fade>
+  </Box>
 );
 
 }
