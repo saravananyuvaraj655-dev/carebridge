@@ -576,44 +576,48 @@ return (
           </Box>
         </Box>
 
-        {/* RISK MESSAGE */}
-
         {diseaseInfo && (
-          <Box
-            sx={{
-              mt: 2,
-              px: 2,
-              py: 1.3,
-              borderRadius: 2,
-              bgcolor:
-                diseaseInfo.risk === "High"
-                  ? "#FFF1F1"
-                  : diseaseInfo.risk ===
-                    "Medium"
-                  ? "#FFF8E1"
-                  : "#EDF7ED",
-            }}
-          >
-            <Typography
-              textAlign="center"
-              fontSize={14}
-              fontWeight="500"
-            >
-              {diseaseInfo.risk ===
-                "High" &&
-                "⚠️ High-risk condition detected. Medical consultation is strongly recommended."}
+  <Box
+    sx={{
+      mt: 2,
+      p: 2,
+      borderRadius: 2,
+      bgcolor:
+        diseaseInfo.risk === "High"
+          ? "#FFF1F1"
+          : diseaseInfo.risk === "Medium"
+          ? "#FFF8E1"
+          : "#EDF7ED",
 
-              {diseaseInfo.risk ===
-                "Medium" &&
-                "⚠️ Moderate risk detected. Consider consulting a healthcare professional."}
+      display: "flex",
+      justifyContent: "center",
+      alignItems: "center",
 
-              {diseaseInfo.risk ===
-                "Low" &&
-                "✓ No immediate medical emergency detected. Continue monitoring your symptoms."}
-            </Typography>
-          </Box>
-        )}
+      width: "100%",
+      boxSizing: "border-box",
+    }}
+  >
+    <Typography
+      align="center"
+      sx={{
+        fontSize: 15,
+        fontWeight: 500,
+        lineHeight: 1.6,
+        wordBreak: "break-word",
+        overflowWrap: "break-word",
+      }}
+    >
+      {diseaseInfo.risk === "High" &&
+        "⚠️ High-risk condition detected. Medical consultation is strongly recommended."}
 
+      {diseaseInfo.risk === "Medium" &&
+        "⚠️ Moderate risk detected. Consider consulting a healthcare professional."}
+
+      {diseaseInfo.risk === "Low" &&
+        "✓ No immediate medical emergency detected. Continue monitoring your symptoms."}
+    </Typography>
+  </Box>
+)}
         {/* BUTTON */}
 
         <Box
