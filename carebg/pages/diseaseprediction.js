@@ -51,7 +51,12 @@ const [diseaseInfo, setDiseaseInfo] = useState(null);
     console.log("Predicted Disease:", predictionData[0].disease);
     console.log("Disease Info:", res.data);
 
-    setDiseaseInfo(res.data);
+   setDiseaseInfo(res.data);
+
+localStorage.setItem(
+  "diseaseInfo",
+  JSON.stringify(res.data)
+);
 
   })
   .catch((err) => {

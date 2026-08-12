@@ -27,6 +27,596 @@ const patientSchema = new mongoose.Schema({
 });
 const Patient = mongoose.model("Patient", patientSchema);
 
+// =====================================================
+// APPOINTMENT APIs
+// =====================================================
+
+
+// -----------------------------------------------------
+// CREATE APPOINTMENT
+// -----------------------------------------------------
+
+app.post("/appointments", async (req, res) => {
+
+  try {
+
+    const {
+      patientId,
+      patientName,
+      patientEmail,
+      disease,
+      specialist,
+      hospital,
+      doctor,
+      appointmentDate,
+      appointmentTime,
+      patientLocation,
+      notes,
+    } = req.body;
+
+
+    // Required fields
+    if (
+      !patientId ||
+      !patientName ||
+      !patientEmail ||
+      !hospital?.name ||
+      !appointmentDate ||
+      !appointmentTime
+    ) {
+
+      return res.status(400).json({
+
+        success: false,
+
+        message:
+          "Required appointment details are missing",
+
+      });
+
+    }
+
+
+    // Create appointment
+    const appointment =
+      new Appointment({
+
+        patientId,
+
+        patientName,
+
+        patientEmail,
+
+        disease:
+          disease ||
+          "General Consultation",
+
+        specialist:
+          specialist ||
+          "General Physician",
+
+
+        hospital: {
+
+          name:
+            hospital.name,
+
+          address:
+            hospital.address ||
+            "",
+
+          latitude:
+            hospital.latitude ??
+            null,
+
+          longitude:
+            hospital.longitude ??
+            null,
+
+        },
+
+
+        doctor: {
+
+          name:
+            doctor?.name ||
+            "Available Doctor",
+
+          specialization:
+            doctor?.specialization ||
+            specialist ||
+            "General Physician",
+
+        },
+
+
+        appointmentDate,
+
+        appointmentTime,
+
+
+        patientLocation: {
+
+          latitude:
+            patientLocation?.latitude ??
+            null,
+
+          longitude:
+            patientLocation?.longitude ??
+            null,
+
+        },
+
+
+        status:
+          "Pending",
+
+
+        notes:
+          notes || "",
+
+      });
+
+
+    // Save MongoDB
+    const savedAppointment =
+      await appointment.save();
+
+
+    res.status(201).json({
+
+      success: true,
+
+      message:
+        "Appointment booked successfully",
+
+      appointment:
+        savedAppointment,
+
+    });
+
+
+  } catch (error) {
+
+    console.error(
+      "Appointment booking error:",
+      error
+    );
+
+
+    res.status(500).json({
+
+      success: false,
+
+      message:
+        "Failed to book appointment",
+
+      error:
+        error.message,
+
+    });
+
+  }
+
+});
+
+
+// -----------------------------------------------------
+// GET PATIENT APPOINTMENTS
+// -----------------------------------------------------
+
+app.get(
+  "/appointments/:patientId",
+  async (req, res) => {
+
+    try {
+
+      const appointments =
+        await Appointment.find({
+
+          patientId:
+            req.params.patientId,
+
+        })
+        .sort({
+          createdAt: -1,
+        });
+
+
+      res.status(200).json({
+
+        success: true,
+
+        appointments,
+
+      });
+
+
+    } catch (error) {
+
+      console.error(error);
+
+
+      res.status(500).json({
+
+        success: false,
+
+        message:
+          "Failed to fetch appointments",
+
+        error:
+          error.message,
+
+      });
+
+    }
+
+  }
+);
+
+
+// -----------------------------------------------------
+// GET SINGLE APPOINTMENT
+// -----------------------------------------------------
+
+app.get(
+  "/appointment/:id",
+  async (req, res) => {
+
+    try {
+
+      const appointment =
+        await Appointment.findById(
+          req.params.id
+        );
+
+
+      if (!appointment) {
+
+        return res.status(404).json({
+
+          success: false,
+
+          message:
+            "Appointment not found",
+
+        });
+
+      }
+
+
+      res.status(200).json({
+
+        success: true,
+
+        appointment,
+
+      });
+
+
+    } catch (error) {
+
+      res.status(500).json({
+
+        success: false,
+
+        message:
+          "Failed to fetch appointment",
+
+        error:
+          error.message,
+
+      });
+
+    }
+
+  }
+);
+
+
+// -----------------------------------------------------
+// CANCEL APPOINTMENT
+// -----------------------------------------------------
+
+app.put(
+  "/appointments/:id/cancel",
+  async (req, res) => {
+
+    try {
+
+      const appointment =
+        await Appointment.findByIdAndUpdate(
+
+          req.params.id,
+
+          {
+            status:
+              "Cancelled",
+          },
+
+          {
+            new: true,
+          }
+
+        );
+
+
+      if (!appointment) {
+
+        return res.status(404).json({
+
+          success: false,
+
+          message:
+            "Appointment not found",
+
+        });
+
+      }
+
+
+      res.status(200).json({
+
+        success: true,
+
+        message:
+          "Appointment cancelled successfully",
+
+        appointment,
+
+      });
+
+
+    } catch (error) {
+
+      console.error(error);
+
+
+      res.status(500).json({
+
+        success: false,
+
+        message:
+          "Failed to cancel appointment",
+
+        error:
+          error.message,
+
+      });
+
+    }
+
+  }
+);
+
+
+// -----------------------------------------------------
+// ACCEPT APPOINTMENT
+// -----------------------------------------------------
+
+app.put(
+  "/appointments/:id/accept",
+  async (req, res) => {
+
+    try {
+
+      const appointment =
+        await Appointment.findByIdAndUpdate(
+
+          req.params.id,
+
+          {
+            status:
+              "Accepted",
+          },
+
+          {
+            new: true,
+          }
+
+        );
+
+
+      if (!appointment) {
+
+        return res.status(404).json({
+
+          success: false,
+
+          message:
+            "Appointment not found",
+
+        });
+
+      }
+
+
+      res.status(200).json({
+
+        success: true,
+
+        message:
+          "Appointment accepted successfully",
+
+        appointment,
+
+      });
+
+
+    } catch (error) {
+
+      console.error(error);
+
+
+      res.status(500).json({
+
+        success: false,
+
+        message:
+          "Failed to accept appointment",
+
+        error:
+          error.message,
+
+      });
+
+    }
+
+  }
+);
+
+
+// -----------------------------------------------------
+// REJECT APPOINTMENT
+// -----------------------------------------------------
+
+app.put(
+  "/appointments/:id/reject",
+  async (req, res) => {
+
+    try {
+
+      const appointment =
+        await Appointment.findByIdAndUpdate(
+
+          req.params.id,
+
+          {
+            status:
+              "Rejected",
+          },
+
+          {
+            new: true,
+          }
+
+        );
+
+
+      if (!appointment) {
+
+        return res.status(404).json({
+
+          success: false,
+
+          message:
+            "Appointment not found",
+
+        });
+
+      }
+
+
+      res.status(200).json({
+
+        success: true,
+
+        message:
+          "Appointment rejected",
+
+        appointment,
+
+      });
+
+
+    } catch (error) {
+
+      console.error(error);
+
+
+      res.status(500).json({
+
+        success: false,
+
+        message:
+          "Failed to reject appointment",
+
+        error:
+          error.message,
+
+      });
+
+    }
+
+  }
+);
+
+
+// -----------------------------------------------------
+// COMPLETE APPOINTMENT
+// -----------------------------------------------------
+
+app.put(
+  "/appointments/:id/complete",
+  async (req, res) => {
+
+    try {
+
+      const appointment =
+        await Appointment.findByIdAndUpdate(
+
+          req.params.id,
+
+          {
+            status:
+              "Completed",
+          },
+
+          {
+            new: true,
+          }
+
+        );
+
+
+      if (!appointment) {
+
+        return res.status(404).json({
+
+          success: false,
+
+          message:
+            "Appointment not found",
+
+        });
+
+      }
+
+
+      res.status(200).json({
+
+        success: true,
+
+        message:
+          "Appointment completed",
+
+        appointment,
+
+      });
+
+
+    } catch (error) {
+
+      console.error(error);
+
+
+      res.status(500).json({
+
+        success: false,
+
+        message:
+          "Failed to complete appointment",
+
+        error:
+          error.message,
+
+      });
+
+    }
+
+  }
+);
+
 const loginlogschema=new mongoose.Schema({
   PatientId:String,
   name:String,
@@ -603,7 +1193,8 @@ app.post("/riskAssessment", async (req, res) => {
     });
 
   }
-});app.get("/diseaseInfo/:disease", (req, res) => {
+});
+app.get("/diseaseInfo/:disease", (req, res) => {
 
     const disease = decodeURIComponent(req.params.disease);
 
@@ -628,6 +1219,596 @@ app.post("/riskAssessment", async (req, res) => {
     res.json(info);
 
 });
+// =====================================================
+// APPOINTMENT APIs
+// =====================================================
+
+
+// -----------------------------------------------------
+// CREATE APPOINTMENT
+// -----------------------------------------------------
+
+app.post("/appointments", async (req, res) => {
+
+  try {
+
+    const {
+      patientId,
+      patientName,
+      patientEmail,
+      disease,
+      specialist,
+      hospital,
+      doctor,
+      appointmentDate,
+      appointmentTime,
+      patientLocation,
+      notes,
+    } = req.body;
+
+
+    // Required fields
+    if (
+      !patientId ||
+      !patientName ||
+      !patientEmail ||
+      !hospital?.name ||
+      !appointmentDate ||
+      !appointmentTime
+    ) {
+
+      return res.status(400).json({
+
+        success: false,
+
+        message:
+          "Required appointment details are missing",
+
+      });
+
+    }
+
+
+    // Create appointment
+    const appointment =
+      new Appointment({
+
+        patientId,
+
+        patientName,
+
+        patientEmail,
+
+        disease:
+          disease ||
+          "General Consultation",
+
+        specialist:
+          specialist ||
+          "General Physician",
+
+
+        hospital: {
+
+          name:
+            hospital.name,
+
+          address:
+            hospital.address ||
+            "",
+
+          latitude:
+            hospital.latitude ??
+            null,
+
+          longitude:
+            hospital.longitude ??
+            null,
+
+        },
+
+
+        doctor: {
+
+          name:
+            doctor?.name ||
+            "Available Doctor",
+
+          specialization:
+            doctor?.specialization ||
+            specialist ||
+            "General Physician",
+
+        },
+
+
+        appointmentDate,
+
+        appointmentTime,
+
+
+        patientLocation: {
+
+          latitude:
+            patientLocation?.latitude ??
+            null,
+
+          longitude:
+            patientLocation?.longitude ??
+            null,
+
+        },
+
+
+        status:
+          "Pending",
+
+
+        notes:
+          notes || "",
+
+      });
+
+
+    // Save MongoDB
+    const savedAppointment =
+      await appointment.save();
+
+
+    res.status(201).json({
+
+      success: true,
+
+      message:
+        "Appointment booked successfully",
+
+      appointment:
+        savedAppointment,
+
+    });
+
+
+  } catch (error) {
+
+    console.error(
+      "Appointment booking error:",
+      error
+    );
+
+
+    res.status(500).json({
+
+      success: false,
+
+      message:
+        "Failed to book appointment",
+
+      error:
+        error.message,
+
+    });
+
+  }
+
+});
+
+
+// -----------------------------------------------------
+// GET PATIENT APPOINTMENTS
+// -----------------------------------------------------
+
+app.get(
+  "/appointments/:patientId",
+  async (req, res) => {
+
+    try {
+
+      const appointments =
+        await Appointment.find({
+
+          patientId:
+            req.params.patientId,
+
+        })
+        .sort({
+          createdAt: -1,
+        });
+
+
+      res.status(200).json({
+
+        success: true,
+
+        appointments,
+
+      });
+
+
+    } catch (error) {
+
+      console.error(error);
+
+
+      res.status(500).json({
+
+        success: false,
+
+        message:
+          "Failed to fetch appointments",
+
+        error:
+          error.message,
+
+      });
+
+    }
+
+  }
+);
+
+
+// -----------------------------------------------------
+// GET SINGLE APPOINTMENT
+// -----------------------------------------------------
+
+app.get(
+  "/appointment/:id",
+  async (req, res) => {
+
+    try {
+
+      const appointment =
+        await Appointment.findById(
+          req.params.id
+        );
+
+
+      if (!appointment) {
+
+        return res.status(404).json({
+
+          success: false,
+
+          message:
+            "Appointment not found",
+
+        });
+
+      }
+
+
+      res.status(200).json({
+
+        success: true,
+
+        appointment,
+
+      });
+
+
+    } catch (error) {
+
+      res.status(500).json({
+
+        success: false,
+
+        message:
+          "Failed to fetch appointment",
+
+        error:
+          error.message,
+
+      });
+
+    }
+
+  }
+);
+
+
+// -----------------------------------------------------
+// CANCEL APPOINTMENT
+// -----------------------------------------------------
+
+app.put(
+  "/appointments/:id/cancel",
+  async (req, res) => {
+
+    try {
+
+      const appointment =
+        await Appointment.findByIdAndUpdate(
+
+          req.params.id,
+
+          {
+            status:
+              "Cancelled",
+          },
+
+          {
+            new: true,
+          }
+
+        );
+
+
+      if (!appointment) {
+
+        return res.status(404).json({
+
+          success: false,
+
+          message:
+            "Appointment not found",
+
+        });
+
+      }
+
+
+      res.status(200).json({
+
+        success: true,
+
+        message:
+          "Appointment cancelled successfully",
+
+        appointment,
+
+      });
+
+
+    } catch (error) {
+
+      console.error(error);
+
+
+      res.status(500).json({
+
+        success: false,
+
+        message:
+          "Failed to cancel appointment",
+
+        error:
+          error.message,
+
+      });
+
+    }
+
+  }
+);
+
+
+// -----------------------------------------------------
+// ACCEPT APPOINTMENT
+// -----------------------------------------------------
+
+app.put(
+  "/appointments/:id/accept",
+  async (req, res) => {
+
+    try {
+
+      const appointment =
+        await Appointment.findByIdAndUpdate(
+
+          req.params.id,
+
+          {
+            status:
+              "Accepted",
+          },
+
+          {
+            new: true,
+          }
+
+        );
+
+
+      if (!appointment) {
+
+        return res.status(404).json({
+
+          success: false,
+
+          message:
+            "Appointment not found",
+
+        });
+
+      }
+
+
+      res.status(200).json({
+
+        success: true,
+
+        message:
+          "Appointment accepted successfully",
+
+        appointment,
+
+      });
+
+
+    } catch (error) {
+
+      console.error(error);
+
+
+      res.status(500).json({
+
+        success: false,
+
+        message:
+          "Failed to accept appointment",
+
+        error:
+          error.message,
+
+      });
+
+    }
+
+  }
+);
+
+
+// -----------------------------------------------------
+// REJECT APPOINTMENT
+// -----------------------------------------------------
+
+app.put(
+  "/appointments/:id/reject",
+  async (req, res) => {
+
+    try {
+
+      const appointment =
+        await Appointment.findByIdAndUpdate(
+
+          req.params.id,
+
+          {
+            status:
+              "Rejected",
+          },
+
+          {
+            new: true,
+          }
+
+        );
+
+
+      if (!appointment) {
+
+        return res.status(404).json({
+
+          success: false,
+
+          message:
+            "Appointment not found",
+
+        });
+
+      }
+
+
+      res.status(200).json({
+
+        success: true,
+
+        message:
+          "Appointment rejected",
+
+        appointment,
+
+      });
+
+
+    } catch (error) {
+
+      console.error(error);
+
+
+      res.status(500).json({
+
+        success: false,
+
+        message:
+          "Failed to reject appointment",
+
+        error:
+          error.message,
+
+      });
+
+    }
+
+  }
+);
+
+
+// -----------------------------------------------------
+// COMPLETE APPOINTMENT
+// -----------------------------------------------------
+
+app.put(
+  "/appointments/:id/complete",
+  async (req, res) => {
+
+    try {
+
+      const appointment =
+        await Appointment.findByIdAndUpdate(
+
+          req.params.id,
+
+          {
+            status:
+              "Completed",
+          },
+
+          {
+            new: true,
+          }
+
+        );
+
+
+      if (!appointment) {
+
+        return res.status(404).json({
+
+          success: false,
+
+          message:
+            "Appointment not found",
+
+        });
+
+      }
+
+
+      res.status(200).json({
+
+        success: true,
+
+        message:
+          "Appointment completed",
+
+        appointment,
+
+      });
+
+
+    } catch (error) {
+
+      console.error(error);
+
+
+      res.status(500).json({
+
+        success: false,
+
+        message:
+          "Failed to complete appointment",
+
+        error:
+          error.message,
+
+      });
+
+    }
+
+  }
+);
+
 const PORT = 5000;
 
 app.listen(PORT, () => {
