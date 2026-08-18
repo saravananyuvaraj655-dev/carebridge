@@ -3,15 +3,30 @@ const mongoose = require("mongoose");
 const cors = require("cors");
 const bcrypt = require("bcryptjs");
 const axios = require("axios");
+
 const app = express();
+
 const diseaseInfo = require("./diseaseInfo");
+
 app.use(cors());
 app.use(express.json());
+
+
+// =====================================================
+// MONGODB CONNECTION
+// =====================================================
 
 mongoose
   .connect("mongodb://127.0.0.1:27017/carebridge")
   .then(() => console.log("✅ Connected to MongoDB"))
-  .catch((err) => console.log("❌ Error connecting to DB:", err));
+  .catch((err) =>
+    console.log("❌ Error connecting to DB:", err)
+  );
+
+
+// =====================================================
+// PATIENT SCHEMA
+// =====================================================
 
 const patientSchema = new mongoose.Schema({
   patientId: String,
@@ -23,605 +38,30 @@ const patientSchema = new mongoose.Schema({
   gender: String,
   bloodGroup: String,
   medicalHistory: String,
- 
 });
+
 const Patient = mongoose.model("Patient", patientSchema);
 
+
 // =====================================================
-// APPOINTMENT APIs
+// LOGIN LOG SCHEMA
 // =====================================================
 
-
-// -----------------------------------------------------
-// CREATE APPOINTMENT
-// -----------------------------------------------------
-
-app.post("/appointments", async (req, res) => {
-
-  try {
-
-    const {
-      patientId,
-      patientName,
-      patientEmail,
-      disease,
-      specialist,
-      hospital,
-      doctor,
-      appointmentDate,
-      appointmentTime,
-      patientLocation,
-      notes,
-    } = req.body;
-
-
-    // Required fields
-    if (
-      !patientId ||
-      !patientName ||
-      !patientEmail ||
-      !hospital?.name ||
-      !appointmentDate ||
-      !appointmentTime
-    ) {
-
-      return res.status(400).json({
-
-        success: false,
-
-        message:
-          "Required appointment details are missing",
-
-      });
-
-    }
-
-
-    // Create appointment
-    const appointment =
-      new Appointment({
-
-        patientId,
-
-        patientName,
-
-        patientEmail,
-
-        disease:
-          disease ||
-          "General Consultation",
-
-        specialist:
-          specialist ||
-          "General Physician",
-
-
-        hospital: {
-
-          name:
-            hospital.name,
-
-          address:
-            hospital.address ||
-            "",
-
-          latitude:
-            hospital.latitude ??
-            null,
-
-          longitude:
-            hospital.longitude ??
-            null,
-
-        },
-
-
-        doctor: {
-
-          name:
-            doctor?.name ||
-            "Available Doctor",
-
-          specialization:
-            doctor?.specialization ||
-            specialist ||
-            "General Physician",
-
-        },
-
-
-        appointmentDate,
-
-        appointmentTime,
-
-
-        patientLocation: {
-
-          latitude:
-            patientLocation?.latitude ??
-            null,
-
-          longitude:
-            patientLocation?.longitude ??
-            null,
-
-        },
-
-
-        status:
-          "Pending",
-
-
-        notes:
-          notes || "",
-
-      });
-
-
-    // Save MongoDB
-    const savedAppointment =
-      await appointment.save();
-
-
-    res.status(201).json({
-
-      success: true,
-
-      message:
-        "Appointment booked successfully",
-
-      appointment:
-        savedAppointment,
-
-    });
-
-
-  } catch (error) {
-
-    console.error(
-      "Appointment booking error:",
-      error
-    );
-
-
-    res.status(500).json({
-
-      success: false,
-
-      message:
-        "Failed to book appointment",
-
-      error:
-        error.message,
-
-    });
-
-  }
-
+const loginlogschema = new mongoose.Schema({
+  PatientId: String,
+  name: String,
+  email: String,
 });
 
-
-// -----------------------------------------------------
-// GET PATIENT APPOINTMENTS
-// -----------------------------------------------------
-
-app.get(
-  "/appointments/:patientId",
-  async (req, res) => {
-
-    try {
-
-      const appointments =
-        await Appointment.find({
-
-          patientId:
-            req.params.patientId,
-
-        })
-        .sort({
-          createdAt: -1,
-        });
-
-
-      res.status(200).json({
-
-        success: true,
-
-        appointments,
-
-      });
-
-
-    } catch (error) {
-
-      console.error(error);
-
-
-      res.status(500).json({
-
-        success: false,
-
-        message:
-          "Failed to fetch appointments",
-
-        error:
-          error.message,
-
-      });
-
-    }
-
-  }
+const LoginLog = mongoose.model(
+  "LoginLog",
+  loginlogschema
 );
 
 
-// -----------------------------------------------------
-// GET SINGLE APPOINTMENT
-// -----------------------------------------------------
-
-app.get(
-  "/appointment/:id",
-  async (req, res) => {
-
-    try {
-
-      const appointment =
-        await Appointment.findById(
-          req.params.id
-        );
-
-
-      if (!appointment) {
-
-        return res.status(404).json({
-
-          success: false,
-
-          message:
-            "Appointment not found",
-
-        });
-
-      }
-
-
-      res.status(200).json({
-
-        success: true,
-
-        appointment,
-
-      });
-
-
-    } catch (error) {
-
-      res.status(500).json({
-
-        success: false,
-
-        message:
-          "Failed to fetch appointment",
-
-        error:
-          error.message,
-
-      });
-
-    }
-
-  }
-);
-
-
-// -----------------------------------------------------
-// CANCEL APPOINTMENT
-// -----------------------------------------------------
-
-app.put(
-  "/appointments/:id/cancel",
-  async (req, res) => {
-
-    try {
-
-      const appointment =
-        await Appointment.findByIdAndUpdate(
-
-          req.params.id,
-
-          {
-            status:
-              "Cancelled",
-          },
-
-          {
-            new: true,
-          }
-
-        );
-
-
-      if (!appointment) {
-
-        return res.status(404).json({
-
-          success: false,
-
-          message:
-            "Appointment not found",
-
-        });
-
-      }
-
-
-      res.status(200).json({
-
-        success: true,
-
-        message:
-          "Appointment cancelled successfully",
-
-        appointment,
-
-      });
-
-
-    } catch (error) {
-
-      console.error(error);
-
-
-      res.status(500).json({
-
-        success: false,
-
-        message:
-          "Failed to cancel appointment",
-
-        error:
-          error.message,
-
-      });
-
-    }
-
-  }
-);
-
-
-// -----------------------------------------------------
-// ACCEPT APPOINTMENT
-// -----------------------------------------------------
-
-app.put(
-  "/appointments/:id/accept",
-  async (req, res) => {
-
-    try {
-
-      const appointment =
-        await Appointment.findByIdAndUpdate(
-
-          req.params.id,
-
-          {
-            status:
-              "Accepted",
-          },
-
-          {
-            new: true,
-          }
-
-        );
-
-
-      if (!appointment) {
-
-        return res.status(404).json({
-
-          success: false,
-
-          message:
-            "Appointment not found",
-
-        });
-
-      }
-
-
-      res.status(200).json({
-
-        success: true,
-
-        message:
-          "Appointment accepted successfully",
-
-        appointment,
-
-      });
-
-
-    } catch (error) {
-
-      console.error(error);
-
-
-      res.status(500).json({
-
-        success: false,
-
-        message:
-          "Failed to accept appointment",
-
-        error:
-          error.message,
-
-      });
-
-    }
-
-  }
-);
-
-
-// -----------------------------------------------------
-// REJECT APPOINTMENT
-// -----------------------------------------------------
-
-app.put(
-  "/appointments/:id/reject",
-  async (req, res) => {
-
-    try {
-
-      const appointment =
-        await Appointment.findByIdAndUpdate(
-
-          req.params.id,
-
-          {
-            status:
-              "Rejected",
-          },
-
-          {
-            new: true,
-          }
-
-        );
-
-
-      if (!appointment) {
-
-        return res.status(404).json({
-
-          success: false,
-
-          message:
-            "Appointment not found",
-
-        });
-
-      }
-
-
-      res.status(200).json({
-
-        success: true,
-
-        message:
-          "Appointment rejected",
-
-        appointment,
-
-      });
-
-
-    } catch (error) {
-
-      console.error(error);
-
-
-      res.status(500).json({
-
-        success: false,
-
-        message:
-          "Failed to reject appointment",
-
-        error:
-          error.message,
-
-      });
-
-    }
-
-  }
-);
-
-
-// -----------------------------------------------------
-// COMPLETE APPOINTMENT
-// -----------------------------------------------------
-
-app.put(
-  "/appointments/:id/complete",
-  async (req, res) => {
-
-    try {
-
-      const appointment =
-        await Appointment.findByIdAndUpdate(
-
-          req.params.id,
-
-          {
-            status:
-              "Completed",
-          },
-
-          {
-            new: true,
-          }
-
-        );
-
-
-      if (!appointment) {
-
-        return res.status(404).json({
-
-          success: false,
-
-          message:
-            "Appointment not found",
-
-        });
-
-      }
-
-
-      res.status(200).json({
-
-        success: true,
-
-        message:
-          "Appointment completed",
-
-        appointment,
-
-      });
-
-
-    } catch (error) {
-
-      console.error(error);
-
-
-      res.status(500).json({
-
-        success: false,
-
-        message:
-          "Failed to complete appointment",
-
-        error:
-          error.message,
-
-      });
-
-    }
-
-  }
-);
-
-const loginlogschema=new mongoose.Schema({
-  PatientId:String,
-  name:String,
-  email:String});
-const LoginLog=mongoose.model("LoginLog",loginlogschema);
+// =====================================================
+// SYMPTOM SCHEMA
+// =====================================================
 
 const symptomSchema = new mongoose.Schema({
   patientId: String,
@@ -637,7 +77,15 @@ const symptomSchema = new mongoose.Schema({
   },
 });
 
-const Symptom = mongoose.model("Symptom", symptomSchema);
+const Symptom = mongoose.model(
+  "Symptom",
+  symptomSchema
+);
+
+
+// =====================================================
+// RISK ASSESSMENT SCHEMA
+// =====================================================
 
 const riskAssessmentSchema = new mongoose.Schema({
   patientId: String,
@@ -650,42 +98,118 @@ const riskAssessmentSchema = new mongoose.Schema({
   recommendation: [String],
   createdAt: {
     type: Date,
-    default: Date.now
-  }});
-const RiskAssessment = mongoose.model("RiskAssessment", riskAssessmentSchema);
-
-const predictionSchema = new mongoose.Schema({
-
-    patientId:String,
-
-    patientName:String,
-
-    symptoms:[String],
-
-    predictions:[
-        {
-            disease:String,
-            confidence:Number
-        }
-    ],
-
-    createdAt:{
-        type:Date,
-        default:Date.now
-    }
-
+    default: Date.now,
+  },
 });
 
-const Prediction=mongoose.model(
-"Prediction",
-predictionSchema
+const RiskAssessment = mongoose.model(
+  "RiskAssessment",
+  riskAssessmentSchema
 );
+
+
+// =====================================================
+// PREDICTION SCHEMA
+// =====================================================
+
+const predictionSchema = new mongoose.Schema({
+  patientId: String,
+  patientName: String,
+  symptoms: [String],
+
+  predictions: [
+    {
+      disease: String,
+      confidence: Number,
+    },
+  ],
+
+  createdAt: {
+    type: Date,
+    default: Date.now,
+  },
+});
+
+const Prediction = mongoose.model(
+  "Prediction",
+  predictionSchema
+);
+
+
+// =====================================================
+// APPOINTMENT SCHEMA
+// =====================================================
+
+const appointmentSchema = new mongoose.Schema(
+  {
+    patientId: String,
+    patientName: String,
+    patientEmail: String,
+
+    disease: {
+      type: String,
+      default: "General Consultation",
+    },
+
+    specialist: {
+      type: String,
+      default: "General Physician",
+    },
+
+    hospital: {
+      name: String,
+      address: String,
+      latitude: Number,
+      longitude: Number,
+    },
+
+    doctor: {
+      name: String,
+      specialization: String,
+    },
+
+    appointmentDate: String,
+    appointmentTime: String,
+
+    patientLocation: {
+      latitude: Number,
+      longitude: Number,
+    },
+
+    status: {
+      type: String,
+      default: "Pending",
+    },
+
+    notes: String,
+  },
+
+  {
+    timestamps: true,
+  }
+);
+
+const Appointment = mongoose.model(
+  "Appointment",
+  appointmentSchema
+);
+
+
+// =====================================================
+// HOME
+// =====================================================
 
 app.get("/", (req, res) => {
   res.send("🚀 CareBridge Backend Running...");
 });
 
+
+// =====================================================
+// REGISTER
+// =====================================================
+
 app.post("/register", async (req, res) => {
+
   try {
 
     const {
@@ -695,24 +219,34 @@ app.post("/register", async (req, res) => {
       password,
       age,
       gender,
-      bloodGroup,  medicalHistory   } = req.body;
+      bloodGroup,
+      medicalHistory,
+    } = req.body;
 
-    const existingPatient = await Patient.findOne({ email });
+    const existingPatient =
+      await Patient.findOne({ email });
 
     if (existingPatient) {
+
       return res.status(400).json({
         success: false,
         message: "Email already registered",
       });
+
     }
 
-    const totalPatients = await Patient.countDocuments();
+    const totalPatients =
+      await Patient.countDocuments();
 
-    const patientId = "PAT" + String(totalPatients + 1).padStart(3, "0");
+    const patientId =
+      "PAT" +
+      String(totalPatients + 1).padStart(3, "0");
 
-    const hashedPassword = await bcrypt.hash(password, 10);
+    const hashedPassword =
+      await bcrypt.hash(password, 10);
 
     const patient = new Patient({
+
       patientId,
       name,
       email,
@@ -722,149 +256,231 @@ app.post("/register", async (req, res) => {
       gender,
       bloodGroup,
       medicalHistory,
+
     });
 
     await patient.save();
 
-     const loginlog=new LoginLog({
-      PatientId:patient.patientId,
-      name:patient.name,
-      email:patient.email
+    const loginlog = new LoginLog({
+
+      PatientId: patient.patientId,
+      name: patient.name,
+      email: patient.email,
+
     });
+
     await loginlog.save();
 
     res.status(201).json({
+
       success: true,
       message: "Registration Successful",
       patient,
+
     });
 
   } catch (error) {
 
     res.status(500).json({
+
       success: false,
       message: error.message,
+
     });
 
   }
+
 });
 
-app.post("/login", async (req, res) => {
-  try {
-    const { email, password } = req.body;
 
-    // Check Patient
-    const patient = await Patient.findOne({ email });
+// =====================================================
+// LOGIN
+// =====================================================
+
+app.post("/login", async (req, res) => {
+
+  try {
+
+    const {
+      email,
+      password,
+    } = req.body;
+
+    const patient =
+      await Patient.findOne({ email });
 
     if (!patient) {
+
       return res.status(404).json({
+
         success: false,
         message: "Patient not found",
+
       });
+
     }
 
-    // Compare Password
-    const isMatch = await bcrypt.compare(password, patient.password);
+    const isMatch =
+      await bcrypt.compare(
+        password,
+        patient.password
+      );
 
     if (!isMatch) {
+
       return res.status(400).json({
+
         success: false,
         message: "Invalid Password",
+
       });
+
     }
-     const loginlog=new LoginLog({
-      PatientId:patient.patientId,
-      name:patient.name,
-      email:patient.email
+
+    const loginlog = new LoginLog({
+
+      PatientId: patient.patientId,
+      name: patient.name,
+      email: patient.email,
+
     });
+
     await loginlog.save();
-   
+
     res.status(200).json({
+
       success: true,
       message: "Login Successful",
       patient,
+
     });
 
   } catch (error) {
 
     res.status(500).json({
+
       success: false,
       message: error.message,
+
     });
 
   }
+
 });
 
-// Get Last Login User
+
+// =====================================================
+// LAST LOGIN
+// =====================================================
 
 app.get("/lastlogin", async (req, res) => {
+
   try {
 
-    const lastLogin = await LoginLog.findOne().sort({ _id: -1 });
+    const lastLogin =
+      await LoginLog
+        .findOne()
+        .sort({ _id: -1 });
 
     if (!lastLogin) {
+
       return res.status(404).json({
+
         success: false,
-        message: "No Login Found"
+        message: "No Login Found",
+
       });
+
     }
 
     res.status(200).json({
+
       success: true,
-      patient: lastLogin
+      patient: lastLogin,
+
     });
 
   } catch (error) {
 
     res.status(500).json({
-      success: false,
-      message: error.message
-    });
 
-  }
-});
-
-app.get("/patient/profile", async (req, res) => {
-  try {
-
-    // Get the last logged-in patient
-    const lastLogin = await LoginLog.findOne().sort({ _id: -1 });
-
-    if (!lastLogin) {
-      return res.status(404).json({
-        success: false,
-        message: "No login found",
-      });
-    }
-
-    // Find full patient details
-    const patient = await Patient.findOne({
-      patientId: lastLogin.PatientId,
-    }).select("-password");
-
-    if (!patient) {
-      return res.status(404).json({
-        success: false,
-        message: "Patient not found",
-      });
-    }
-
-    res.status(200).json({
-      success: true,
-      patient,
-    });
-
-  } catch (error) {
-
-    res.status(500).json({
       success: false,
       message: error.message,
+
     });
 
   }
+
 });
 
+
+// =====================================================
+// PATIENT PROFILE
+// =====================================================
+
+app.get("/patient/profile", async (req, res) => {
+
+  try {
+
+    const lastLogin =
+      await LoginLog
+        .findOne()
+        .sort({ _id: -1 });
+
+    if (!lastLogin) {
+
+      return res.status(404).json({
+
+        success: false,
+        message: "No login found",
+
+      });
+
+    }
+
+    const patient =
+      await Patient.findOne({
+        patientId: lastLogin.PatientId,
+      }).select("-password");
+
+    if (!patient) {
+
+      return res.status(404).json({
+
+        success: false,
+        message: "Patient not found",
+
+      });
+
+    }
+
+    res.status(200).json({
+
+      success: true,
+      patient,
+
+    });
+
+  } catch (error) {
+
+    res.status(500).json({
+
+      success: false,
+      message: error.message,
+
+    });
+
+  }
+
+});
+
+
+// =====================================================
+// SAVE SYMPTOMS
+// =====================================================
+
 app.post("/symptoms", async (req, res) => {
+
   try {
 
     const {
@@ -875,30 +491,40 @@ app.post("/symptoms", async (req, res) => {
       notes,
     } = req.body;
 
-    // Last Logged In Patient
-    const lastLogin = await LoginLog.findOne().sort({ _id: -1 });
+    const lastLogin =
+      await LoginLog
+        .findOne()
+        .sort({ _id: -1 });
 
     if (!lastLogin) {
+
       return res.status(404).json({
+
         success: false,
         message: "No Patient Logged In",
+
       });
+
     }
 
-    // Full Patient Details
-    const patient = await Patient.findOne({
-      patientId: lastLogin.PatientId,
-    });
+    const patient =
+      await Patient.findOne({
+        patientId: lastLogin.PatientId,
+      });
 
     if (!patient) {
+
       return res.status(404).json({
+
         success: false,
         message: "Patient Not Found",
+
       });
+
     }
 
-    // Save Symptoms
     const symptom = new Symptom({
+
       patientId: patient.patientId,
       patientName: patient.name,
 
@@ -907,105 +533,161 @@ app.post("/symptoms", async (req, res) => {
       severity,
       medication,
       notes,
+
     });
 
     await symptom.save();
 
     res.status(201).json({
+
       success: true,
       message: "Symptoms Saved Successfully",
       symptom,
+
     });
 
   } catch (error) {
 
     res.status(500).json({
+
       success: false,
       message: error.message,
+
     });
 
   }
-});
-
-app.post("/predictDisease",async(req,res)=>{
-
-try{
-
-const {symptoms}=req.body;
-
-const lastLogin = await LoginLog.findOne().sort({ _id: -1 });
-
-if (!lastLogin) {
-  return res.status(404).json({
-    success: false,
-    message: "No Login Found"
-  });
-}
-
-// Get Patient Details
-const patient = await Patient.findOne({
-  patientId: lastLogin.PatientId
-});
-
-if (!patient) {
-  return res.status(404).json({
-    success: false,
-    message: "Patient Not Found"
-  });
-}
-
-// Call Python API
-const response=await axios.post(
-"http://127.0.0.1:8000/predict",
-{
-symptoms
-}
-);
-const enhancedPredictions =
-response.data.predictions.map(item => ({
-    ...item,
-    ...(diseaseInfo[item.disease] || {
-        description:
-        "Information unavailable.",
-        specialist:
-        "General Physician",
-        severity:
-        "Unknown",
-        precautions: []
-    })
-}));
-
-const prediction=new Prediction({
-patientId:patient.patientId,
-patientName:patient.name,
-symptoms,
-predictions: enhancedPredictions
-});
-
-await prediction.save();
-
-res.json({
-
-success:true,
-
-predictions:enhancedPredictions
 
 });
 
-}
-catch(err){
 
-res.status(500).json({
+// =====================================================
+// DISEASE PREDICTION
+// =====================================================
 
-success:false,
+app.post("/predictDisease", async (req, res) => {
 
-message:err.message
+  try {
+
+    const {
+      symptoms,
+    } = req.body;
+
+    const lastLogin =
+      await LoginLog
+        .findOne()
+        .sort({ _id: -1 });
+
+    if (!lastLogin) {
+
+      return res.status(404).json({
+
+        success: false,
+        message: "No Login Found",
+
+      });
+
+    }
+
+    const patient =
+      await Patient.findOne({
+        patientId: lastLogin.PatientId,
+      });
+
+    if (!patient) {
+
+      return res.status(404).json({
+
+        success: false,
+        message: "Patient Not Found",
+
+      });
+
+    }
+
+    // Python AI prediction API
+
+    const response =
+      await axios.post(
+        "http://127.0.0.1:8000/predict",
+        {
+          symptoms,
+        }
+      );
+
+    const enhancedPredictions =
+      response.data.predictions.map(
+        (item) => ({
+
+          ...item,
+
+          ...(diseaseInfo[item.disease] || {
+
+            description:
+              "Information unavailable.",
+
+            specialist:
+              "General Physician",
+
+            severity:
+              "Unknown",
+
+            precautions: [],
+
+          }),
+
+        })
+      );
+
+    const prediction =
+      new Prediction({
+
+        patientId:
+          patient.patientId,
+
+        patientName:
+          patient.name,
+
+        symptoms,
+
+        predictions:
+          enhancedPredictions,
+
+      });
+
+    await prediction.save();
+
+    res.json({
+
+      success: true,
+
+      predictions:
+        enhancedPredictions,
+
+    });
+
+  } catch (err) {
+
+    console.log(
+      "Disease prediction error:",
+      err
+    );
+
+    res.status(500).json({
+
+      success: false,
+      message: err.message,
+
+    });
+
+  }
 
 });
 
-}
 
-});
+// =====================================================
+// HIGH / MEDIUM RISK DISEASES
+// =====================================================
+
 const highRiskDiseases = [
 
   "Malaria",
@@ -1014,7 +696,7 @@ const highRiskDiseases = [
   "Pneumonia",
   "Tuberculosis",
   "Heart attack",
-  "AIDS"
+  "AIDS",
 
 ];
 
@@ -1024,254 +706,926 @@ const mediumRiskDiseases = [
   "Diabetes",
   "Migraine",
   "GERD",
-  "Bronchial Asthma"
+  "Bronchial Asthma",
 
 ];
-app.post("/riskAssessment", async (req, res) => {
 
-  try {
 
-    const { severity } = req.body;
+// =====================================================
+// RISK ASSESSMENT
+// =====================================================
 
-    const lastLogin = await LoginLog.findOne().sort({ _id: -1 });
+app.post(
+  "/riskAssessment",
+  async (req, res) => {
 
-    if (!lastLogin) {
+    try {
 
-      return res.status(404).json({
-        success: false,
-        message: "No Login Found"
+      const {
+        severity,
+      } = req.body;
+
+      const lastLogin =
+        await LoginLog
+          .findOne()
+          .sort({ _id: -1 });
+
+      if (!lastLogin) {
+
+        return res.status(404).json({
+
+          success: false,
+          message: "No Login Found",
+
+        });
+
+      }
+
+      const patient =
+        await Patient.findOne({
+
+          patientId:
+            lastLogin.PatientId,
+
+        });
+
+      if (!patient) {
+
+        return res.status(404).json({
+
+          success: false,
+          message: "Patient Not Found",
+
+        });
+
+      }
+
+      const prediction =
+        await Prediction.findOne({
+
+          patientId:
+            patient.patientId,
+
+        }).sort({
+          createdAt: -1,
+        });
+
+      if (!prediction) {
+
+        return res.status(404).json({
+
+          success: false,
+          message: "Prediction not found",
+
+        });
+
+      }
+
+      const disease =
+        prediction
+          .predictions[0]
+          .disease;
+
+      const confidence =
+        prediction
+          .predictions[0]
+          .confidence;
+
+      let risk = "Low";
+
+      let riskScore = 30;
+
+      let recommendation = [];
+
+
+      // HIGH RISK
+
+      if (
+
+        highRiskDiseases
+          .includes(disease) ||
+
+        confidence >= 80 ||
+
+        severity >= 8
+
+      ) {
+
+        risk = "High";
+
+        riskScore = 90;
+
+        recommendation = [
+
+          "Visit a doctor immediately",
+
+          "Book an appointment today",
+
+          "Stay hydrated",
+
+          "Monitor your symptoms regularly",
+
+        ];
+
+      }
+
+
+      // MEDIUM RISK
+
+      else if (
+
+        mediumRiskDiseases
+          .includes(disease) ||
+
+        confidence >= 50 ||
+
+        severity >= 5
+
+      ) {
+
+        risk = "Medium";
+
+        riskScore = 65;
+
+        recommendation = [
+
+          "Consult a doctor within 24 hours",
+
+          "Take adequate rest",
+
+          "Drink sufficient water",
+
+          "Follow prescribed medication",
+
+        ];
+
+      }
+
+
+      // LOW RISK
+
+      else {
+
+        risk = "Low";
+
+        riskScore = 30;
+
+        recommendation = [
+
+          "Take rest",
+
+          "Drink plenty of fluids",
+
+          "Monitor symptoms",
+
+          "Consult a doctor if symptoms worsen",
+
+        ];
+
+      }
+
+
+      const assessment =
+        new RiskAssessment({
+
+          patientId:
+            patient.patientId,
+
+          patientName:
+            patient.name,
+
+          disease,
+
+          confidence,
+
+          severity,
+
+          risk,
+
+          riskScore,
+
+          recommendation,
+
+        });
+
+
+      await assessment.save();
+
+
+      res.json({
+
+        success: true,
+
+        assessment,
+
       });
 
     }
 
-    const patient = await Patient.findOne({
+    catch (err) {
 
-      patientId: lastLogin.PatientId
-
-    });
-
-    const prediction = await Prediction.findOne({
-
-      patientId: patient.patientId
-
-    }).sort({ createdAt: -1 });
-
-    if (!prediction) {
-
-      return res.status(404).json({
+      res.status(500).json({
 
         success: false,
-
-        message: "Prediction not found"
+        message: err.message,
 
       });
 
     }
 
-    const disease = prediction.predictions[0].disease;
-
-    const confidence = prediction.predictions[0].confidence;
-
-    let risk = "Low";
-
-    let riskScore = 30;
-
-    let recommendation = [];
-
-    if (
-
-      highRiskDiseases.includes(disease) ||
-
-      confidence >= 80 ||
-
-      severity >= 8
-
-    ) {
-
-      risk = "High";
-
-      riskScore = 90;
-
-      recommendation = [
-
-        "Visit a doctor immediately",
-
-        "Book an appointment today",
-
-        "Stay hydrated",
-
-        "Monitor your symptoms regularly"
-
-      ];
-
-    }
-
-    else if (
-
-      mediumRiskDiseases.includes(disease) ||
-
-      confidence >= 50 ||
-
-      severity >= 5
-
-    ) {
-
-      risk = "Medium";
-
-      riskScore = 65;
-
-      recommendation = [
-
-        "Consult a doctor within 24 hours",
-
-        "Take adequate rest",
-
-        "Drink sufficient water",
-
-        "Follow prescribed medication"
-
-      ];
-
-    }
-
-    else {
-
-      risk = "Low";
-
-      riskScore = 30;
-
-      recommendation = [
-
-        "Take rest",
-
-        "Drink plenty of fluids",
-
-        "Monitor symptoms",
-
-        "Consult a doctor if symptoms worsen"
-
-      ];
-
-    }
-
-    const assessment = new RiskAssessment({
-
-      patientId: patient.patientId,
-
-      patientName: patient.name,
-
-      disease,
-
-      confidence,
-
-      severity,
-
-      risk,
-
-      riskScore,
-
-      recommendation
-
-    });
-
-    await assessment.save();
-
-    res.json({
-
-      success: true,
-
-      assessment
-
-    });
-
   }
-  catch (err) {
+);
 
-    res.status(500).json({
-      success: false,
-      message: err.message
-    });
 
-  }
-});
-app.get("/diseaseInfo/:disease", (req, res) => {
+// =====================================================
+// DISEASE INFORMATION
+// =====================================================
 
-    const disease = decodeURIComponent(req.params.disease);
+app.get(
+  "/diseaseInfo/:disease",
+  (req, res) => {
 
-    console.log("Requested Disease:", disease);
+    const disease =
+      decodeURIComponent(
+        req.params.disease
+      );
 
-    console.log("Available Keys:");
-    console.log(Object.keys(diseaseInfo));
+    console.log(
+      "Requested Disease:",
+      disease
+    );
 
-    const info = diseaseInfo[disease];
-
-    console.log("Matched Info:", info);
+    const info =
+      diseaseInfo[disease];
 
     if (!info) {
 
-        return res.status(404).json({
-            success: false,
-            message: "Disease information not found"
-        });
+      return res.status(404).json({
+
+        success: false,
+
+        message:
+          "Disease information not found",
+
+      });
 
     }
 
     res.json(info);
 
-});
+  }
+);
+
+
 // =====================================================
-// APPOINTMENT APIs
+// DISTANCE CALCULATION
 // =====================================================
 
+function calculateDistance(
+  lat1,
+  lon1,
+  lat2,
+  lon2
+) {
 
-// -----------------------------------------------------
-// CREATE APPOINTMENT
-// -----------------------------------------------------
+  const R = 6371;
 
-app.post("/appointments", async (req, res) => {
+  const dLat =
+    (lat2 - lat1) *
+    Math.PI /
+    180;
+
+  const dLon =
+    (lon2 - lon1) *
+    Math.PI /
+    180;
+
+  const a =
+    Math.sin(dLat / 2) *
+    Math.sin(dLat / 2) +
+
+    Math.cos(
+      lat1 * Math.PI / 180
+    ) *
+
+    Math.cos(
+      lat2 * Math.PI / 180
+    ) *
+
+    Math.sin(dLon / 2) *
+    Math.sin(dLon / 2);
+
+  const c =
+    2 *
+    Math.atan2(
+      Math.sqrt(a),
+      Math.sqrt(1 - a)
+    );
+
+  return R * c;
+
+}
+
+
+// =====================================================
+// NEARBY HOSPITALS
+// =====================================================
+// =====================================================
+// NEARBY HOSPITALS
+// =====================================================
+
+app.get("/nearbyHospitals", async (req, res) => {
 
   try {
 
-    const {
-      patientId,
-      patientName,
-      patientEmail,
-      disease,
-      specialist,
-      hospital,
-      doctor,
-      appointmentDate,
-      appointmentTime,
-      patientLocation,
-      notes,
-    } = req.body;
+    const latitude = parseFloat(req.query.latitude);
+    const longitude = parseFloat(req.query.longitude);
 
+    console.log("======================================");
+    console.log("🏥 NEARBY HOSPITAL SEARCH");
+    console.log("Latitude:", latitude);
+    console.log("Longitude:", longitude);
 
-    // Required fields
+    // =================================================
+    // VALIDATE GPS
+    // =================================================
+
     if (
-      !patientId ||
-      !patientName ||
-      !patientEmail ||
-      !hospital?.name ||
-      !appointmentDate ||
-      !appointmentTime
+      Number.isNaN(latitude) ||
+      Number.isNaN(longitude) ||
+      latitude < -90 ||
+      latitude > 90 ||
+      longitude < -180 ||
+      longitude > 180
     ) {
 
       return res.status(400).json({
+        success: false,
+        message: "Invalid latitude or longitude"
+      });
+
+    }
+
+
+    // =================================================
+    // SEARCH 50 KM
+    // =================================================
+
+    const radius = 50000;
+
+
+    // =================================================
+    // OVERPASS QUERY
+    // =================================================
+
+    const query = `
+      [out:json][timeout:60];
+
+      (
+        nwr["amenity"="hospital"]
+          (around:${radius},${latitude},${longitude});
+
+        nwr["amenity"="clinic"]
+          (around:${radius},${latitude},${longitude});
+
+        nwr["amenity"="doctors"]
+          (around:${radius},${latitude},${longitude});
+
+        nwr["healthcare"="hospital"]
+          (around:${radius},${latitude},${longitude});
+
+        nwr["healthcare"="clinic"]
+          (around:${radius},${latitude},${longitude});
+
+        nwr["healthcare"="centre"]
+          (around:${radius},${latitude},${longitude});
+
+        nwr["healthcare"="doctor"]
+          (around:${radius},${latitude},${longitude});
+      );
+
+      out center tags;
+    `;
+
+
+    // =================================================
+    // OVERPASS SERVERS
+    // =================================================
+
+    const servers = [
+
+      "https://overpass.private.coffee/api/interpreter",
+
+      "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+
+      "https://overpass-api.de/api/interpreter"
+
+    ];
+
+
+    let data = null;
+
+
+    // =================================================
+    // TRY SERVERS
+    // =================================================
+
+    for (const server of servers) {
+
+      try {
+
+        console.log(
+          "Trying Overpass server:",
+          server
+        );
+
+
+        const response = await fetch(
+          server,
+          {
+
+            method: "POST",
+
+            headers: {
+
+              "Content-Type":
+                "application/x-www-form-urlencoded",
+
+              "User-Agent":
+                "CareBridge/1.0 (Healthcare Appointment Application)",
+
+              "Referer":
+                "http://localhost:3000/",
+
+              "Accept":
+                "application/json"
+
+            },
+
+            body:
+              "data=" +
+              encodeURIComponent(query)
+
+          }
+        );
+
+
+        console.log(
+          "HTTP Status:",
+          response.status
+        );
+
+
+        if (!response.ok) {
+
+          console.log(
+            `❌ Server rejected request: ${response.status}`
+          );
+
+          continue;
+
+        }
+
+
+        data =
+          await response.json();
+
+
+        console.log(
+          "✅ Overpass response received"
+        );
+
+
+        console.log(
+          "Facilities found:",
+          data.elements?.length || 0
+        );
+
+
+        if (
+          data.elements &&
+          data.elements.length > 0
+        ) {
+
+          break;
+
+        }
+
+      }
+
+      catch (error) {
+
+        console.log(
+          "❌ Overpass server failed:",
+          server
+        );
+
+        console.log(
+          error.message
+        );
+
+      }
+
+    }
+
+
+    // =================================================
+    // NO RESPONSE
+    // =================================================
+
+    if (
+      !data ||
+      !Array.isArray(data.elements)
+    ) {
+
+      console.log(
+        "❌ All Overpass servers failed."
+      );
+
+
+      return res.status(503).json({
 
         success: false,
 
+        hospitals: [],
+
         message:
-          "Required appointment details are missing",
+          "Nearby hospital service is temporarily unavailable. Please try again."
 
       });
 
     }
 
 
-    // Create appointment
-    const appointment =
-      new Appointment({
+    // =================================================
+    // CONVERT RESULTS
+    // =================================================
+
+    let hospitals = data.elements
+
+      .map((place) => {
+
+        const placeLat =
+          place.lat ??
+          place.center?.lat;
+
+        const placeLng =
+          place.lon ??
+          place.center?.lon;
+
+
+        // Skip places without coordinates
+
+        if (
+          placeLat == null ||
+          placeLng == null
+        ) {
+
+          return null;
+
+        }
+
+
+        // =================================================
+        // DISTANCE
+        // =================================================
+
+        const distance =
+          calculateDistance(
+
+            latitude,
+            longitude,
+
+            placeLat,
+            placeLng
+
+          );
+
+
+        const tags =
+          place.tags || {};
+
+
+        // =================================================
+        // NAME
+        // =================================================
+
+        const name =
+
+          tags.name ||
+
+          tags["name:en"] ||
+
+          tags["official_name"] ||
+
+          "Healthcare Facility";
+
+
+        // =================================================
+        // ADDRESS
+        // =================================================
+
+        const address =
+
+          tags["addr:full"] ||
+
+          [
+
+            tags["addr:housenumber"],
+
+            tags["addr:street"],
+
+            tags["addr:city"]
+
+          ]
+
+            .filter(Boolean)
+
+            .join(", ") ||
+
+          tags["addr:city"] ||
+
+          "Address unavailable";
+
+
+        // =================================================
+        // PHONE
+        // =================================================
+
+        const phone =
+
+          tags.phone ||
+
+          tags["contact:phone"] ||
+
+          "";
+
+
+        // =================================================
+        // WEBSITE
+        // =================================================
+
+        const website =
+
+          tags.website ||
+
+          tags["contact:website"] ||
+
+          "";
+
+
+        // =================================================
+        // TYPE
+        // =================================================
+
+        let type =
+          "Healthcare Facility";
+
+
+        if (
+
+          tags.amenity === "hospital" ||
+
+          tags.healthcare === "hospital"
+
+        ) {
+
+          type = "Hospital";
+
+        }
+
+        else if (
+
+          tags.amenity === "clinic" ||
+
+          tags.healthcare === "clinic"
+
+        ) {
+
+          type = "Clinic";
+
+        }
+
+        else if (
+
+          tags.amenity === "doctors" ||
+
+          tags.healthcare === "doctor"
+
+        ) {
+
+          type =
+            "Doctor / Medical Centre";
+
+        }
+
+        else if (
+
+          tags.healthcare === "centre"
+
+        ) {
+
+          type =
+            "Health Centre";
+
+        }
+
+
+        return {
+
+          id:
+            `${place.type}-${place.id}`,
+
+          name,
+
+          type,
+
+          address,
+
+          phone,
+
+          website,
+
+          latitude:
+            placeLat,
+
+          longitude:
+            placeLng,
+
+          distance:
+            Number(
+              distance.toFixed(2)
+            )
+
+        };
+
+      })
+
+      .filter(Boolean);
+
+
+    // =================================================
+    // SORT NEAREST FIRST
+    // =================================================
+
+    hospitals.sort(
+      (a, b) =>
+        a.distance -
+        b.distance
+    );
+
+
+    // =================================================
+    // REMOVE DUPLICATES
+    // =================================================
+
+    const uniqueHospitals = [];
+
+    const seen = new Set();
+
+
+    for (
+      const hospital of hospitals
+    ) {
+
+      const key =
+
+        `${hospital.name.toLowerCase()}-${hospital.latitude.toFixed(5)}-${hospital.longitude.toFixed(5)}`;
+
+
+      if (
+        !seen.has(key)
+      ) {
+
+        seen.add(key);
+
+        uniqueHospitals.push(
+          hospital
+        );
+
+      }
+
+    }
+
+
+    // =================================================
+    // TOP 10
+    // =================================================
+
+    hospitals =
+      uniqueHospitals
+        .sort(
+          (a, b) =>
+            a.distance -
+            b.distance
+        )
+        .slice(0, 10);
+
+
+    // =================================================
+    // NO HOSPITALS
+    // =================================================
+
+    if (
+      hospitals.length === 0
+    ) {
+
+      console.log(
+        "⚠️ No healthcare facilities found."
+      );
+
+
+      return res.json({
+
+        success: true,
+
+        hospitals: [],
+
+        searchedRadius: 50,
+
+        message:
+          "No mapped hospitals or healthcare facilities were found within 50 km."
+
+      });
+
+    }
+
+
+    // =================================================
+    // SUCCESS
+    // =================================================
+
+    console.log(
+      `✅ Found ${hospitals.length} nearby healthcare facilities`
+    );
+
+
+    hospitals.forEach(
+      (hospital, index) => {
+
+        console.log(
+
+          `${index + 1}. ${hospital.name} - ${hospital.distance} km`
+
+        );
+
+      }
+    );
+
+
+    return res.json({
+
+      success: true,
+
+      hospitals,
+
+      searchedRadius: 50,
+
+      message:
+        `Found ${hospitals.length} nearby healthcare facilities.`
+
+    });
+
+
+  }
+
+  catch (error) {
+
+    console.error(
+      "❌ Nearby hospital error:",
+      error
+    );
+
+
+    return res.status(500).json({
+
+      success: false,
+
+      hospitals: [],
+
+      message:
+        "Unable to load nearby hospitals.",
+
+      error:
+        error.message
+
+    });
+
+  }
+
+});
+
+// =====================================================
+// CREATE APPOINTMENT
+// =====================================================
+
+app.post(
+  "/appointments",
+  async (req, res) => {
+
+    try {
+
+      const {
 
         patientId,
 
@@ -1279,123 +1633,186 @@ app.post("/appointments", async (req, res) => {
 
         patientEmail,
 
-        disease:
-          disease ||
-          "General Consultation",
+        disease,
 
-        specialist:
-          specialist ||
-          "General Physician",
+        specialist,
 
+        hospital,
 
-        hospital: {
-
-          name:
-            hospital.name,
-
-          address:
-            hospital.address ||
-            "",
-
-          latitude:
-            hospital.latitude ??
-            null,
-
-          longitude:
-            hospital.longitude ??
-            null,
-
-        },
-
-
-        doctor: {
-
-          name:
-            doctor?.name ||
-            "Available Doctor",
-
-          specialization:
-            doctor?.specialization ||
-            specialist ||
-            "General Physician",
-
-        },
-
+        doctor,
 
         appointmentDate,
 
         appointmentTime,
 
+        patientLocation,
 
-        patientLocation: {
+        notes,
 
-          latitude:
-            patientLocation?.latitude ??
-            null,
-
-          longitude:
-            patientLocation?.longitude ??
-            null,
-
-        },
+      } = req.body;
 
 
-        status:
-          "Pending",
+      // Required fields
+
+      if (
+
+        !patientId ||
+
+        !patientName ||
+
+        !patientEmail ||
+
+        !hospital?.name ||
+
+        !appointmentDate ||
+
+        !appointmentTime
+
+      ) {
+
+        return res.status(400).json({
+
+          success: false,
+
+          message:
+            "Required appointment details are missing",
+
+        });
+
+      }
 
 
-        notes:
-          notes || "",
+      const appointment =
+        new Appointment({
+
+          patientId,
+
+          patientName,
+
+          patientEmail,
+
+          disease:
+            disease ||
+            "General Consultation",
+
+          specialist:
+            specialist ||
+            "General Physician",
+
+
+          hospital: {
+
+            name:
+              hospital.name,
+
+            address:
+              hospital.address ||
+              "",
+
+            latitude:
+              hospital.latitude ??
+              null,
+
+            longitude:
+              hospital.longitude ??
+              null,
+
+          },
+
+
+          doctor: {
+
+            name:
+              doctor?.name ||
+              "Available Doctor",
+
+            specialization:
+              doctor?.specialization ||
+              specialist ||
+              "General Physician",
+
+          },
+
+
+          appointmentDate,
+
+          appointmentTime,
+
+
+          patientLocation: {
+
+            latitude:
+              patientLocation?.latitude ??
+              null,
+
+            longitude:
+              patientLocation?.longitude ??
+              null,
+
+          },
+
+
+          status:
+            "Pending",
+
+
+          notes:
+            notes || "",
+
+        });
+
+
+      const savedAppointment =
+        await appointment.save();
+
+
+      res.status(201).json({
+
+        success: true,
+
+        message:
+          "Appointment booked successfully",
+
+        appointment:
+          savedAppointment,
 
       });
 
 
-    // Save MongoDB
-    const savedAppointment =
-      await appointment.save();
+    }
+
+    catch (error) {
+
+      console.error(
+
+        "Appointment booking error:",
+
+        error
+
+      );
 
 
-    res.status(201).json({
+      res.status(500).json({
 
-      success: true,
+        success: false,
 
-      message:
-        "Appointment booked successfully",
+        message:
+          "Failed to book appointment",
 
-      appointment:
-        savedAppointment,
+        error:
+          error.message,
 
-    });
+      });
 
-
-  } catch (error) {
-
-    console.error(
-      "Appointment booking error:",
-      error
-    );
-
-
-    res.status(500).json({
-
-      success: false,
-
-      message:
-        "Failed to book appointment",
-
-      error:
-        error.message,
-
-    });
+    }
 
   }
+);
 
-});
 
-
-// -----------------------------------------------------
+// =====================================================
 // GET PATIENT APPOINTMENTS
-// -----------------------------------------------------
+// =====================================================
 
 app.get(
   "/appointments/:patientId",
@@ -1424,7 +1841,9 @@ app.get(
       });
 
 
-    } catch (error) {
+    }
+
+    catch (error) {
 
       console.error(error);
 
@@ -1447,9 +1866,9 @@ app.get(
 );
 
 
-// -----------------------------------------------------
+// =====================================================
 // GET SINGLE APPOINTMENT
-// -----------------------------------------------------
+// =====================================================
 
 app.get(
   "/appointment/:id",
@@ -1486,7 +1905,9 @@ app.get(
       });
 
 
-    } catch (error) {
+    }
+
+    catch (error) {
 
       res.status(500).json({
 
@@ -1506,9 +1927,9 @@ app.get(
 );
 
 
-// -----------------------------------------------------
+// =====================================================
 // CANCEL APPOINTMENT
-// -----------------------------------------------------
+// =====================================================
 
 app.put(
   "/appointments/:id/cancel",
@@ -1559,7 +1980,9 @@ app.put(
       });
 
 
-    } catch (error) {
+    }
+
+    catch (error) {
 
       console.error(error);
 
@@ -1582,9 +2005,9 @@ app.put(
 );
 
 
-// -----------------------------------------------------
+// =====================================================
 // ACCEPT APPOINTMENT
-// -----------------------------------------------------
+// =====================================================
 
 app.put(
   "/appointments/:id/accept",
@@ -1635,7 +2058,9 @@ app.put(
       });
 
 
-    } catch (error) {
+    }
+
+    catch (error) {
 
       console.error(error);
 
@@ -1658,9 +2083,9 @@ app.put(
 );
 
 
-// -----------------------------------------------------
+// =====================================================
 // REJECT APPOINTMENT
-// -----------------------------------------------------
+// =====================================================
 
 app.put(
   "/appointments/:id/reject",
@@ -1711,7 +2136,9 @@ app.put(
       });
 
 
-    } catch (error) {
+    }
+
+    catch (error) {
 
       console.error(error);
 
@@ -1734,9 +2161,9 @@ app.put(
 );
 
 
-// -----------------------------------------------------
+// =====================================================
 // COMPLETE APPOINTMENT
-// -----------------------------------------------------
+// =====================================================
 
 app.put(
   "/appointments/:id/complete",
@@ -1787,7 +2214,9 @@ app.put(
       });
 
 
-    } catch (error) {
+    }
+
+    catch (error) {
 
       console.error(error);
 
@@ -1809,9 +2238,20 @@ app.put(
   }
 );
 
+
+// =====================================================
+// START SERVER
+// =====================================================
+
 const PORT = 5000;
 
-app.listen(PORT, () => {
-  console.log(`✅ Server running on http://localhost:${PORT}`);
-});
+app.listen(
+  PORT,
+  () => {
 
+    console.log(
+      `✅ Server running on http://localhost:${PORT}`
+    );
+
+  }
+);
