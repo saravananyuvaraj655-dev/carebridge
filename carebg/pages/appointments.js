@@ -12,20 +12,23 @@ import {
   TextField,
   MenuItem,
   Divider,
-  Stack,
 } from "@mui/material";
 
 import LocationOnIcon from "@mui/icons-material/LocationOn";
 import LocalHospitalIcon from "@mui/icons-material/LocalHospital";
 import MyLocationIcon from "@mui/icons-material/MyLocation";
 import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
-import AccessTimeIcon from "@mui/icons-material/AccessTime";
 import MedicalServicesIcon from "@mui/icons-material/MedicalServices";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 
-export default function Appointments() {
+import axios from "axios";
 
+export default function Appointments() {
   const router = useRouter();
+
+  // =====================================================
+  // STATE
+  // =====================================================
 
   const [locationLoading, setLocationLoading] = useState(true);
 
@@ -40,9 +43,8 @@ export default function Appointments() {
 
   const [selectedHospital, setSelectedHospital] = useState(null);
 
-  const [specialist, setSpecialist] = useState(
-    "General Physician"
-  );
+  const [specialist, setSpecialist] =
+    useState("General Physician");
 
   const [disease, setDisease] = useState("");
 
@@ -56,16 +58,14 @@ export default function Appointments() {
 
   const [success, setSuccess] = useState(false);
 
-  // ------------------------------------------------
+  // =====================================================
   // GET DISEASE / SPECIALIST FROM LOCAL STORAGE
-  // ------------------------------------------------
+  // =====================================================
 
   useEffect(() => {
-
     if (typeof window === "undefined") return;
 
     try {
-
       const predictions =
         JSON.parse(
           localStorage.getItem("prediction")
@@ -77,40 +77,30 @@ export default function Appointments() {
         );
 
       if (predictions.length > 0) {
-
         setDisease(
           predictions[0].disease || ""
         );
-
       }
 
       if (storedDiseaseInfo?.specialist) {
-
         setSpecialist(
           storedDiseaseInfo.specialist
         );
-
       }
-
     } catch (error) {
-
       console.log(
         "LocalStorage error:",
         error
       );
-
     }
-
   }, []);
 
-  // ------------------------------------------------
+  // =====================================================
   // DETECT GPS LOCATION
-  // ------------------------------------------------
+  // =====================================================
 
   useEffect(() => {
-
     if (!navigator.geolocation) {
-
       setLocationError(
         "Geolocation is not supported by this browser."
       );
@@ -118,13 +108,10 @@ export default function Appointments() {
       setLocationLoading(false);
 
       return;
-
     }
 
     navigator.geolocation.getCurrentPosition(
-
       (position) => {
-
         const lat =
           position.coords.latitude;
 
@@ -142,17 +129,15 @@ export default function Appointments() {
         );
 
         setLatitude(lat);
-
         setLongitude(lng);
 
         setLocationLoading(false);
 
+        // Find nearby hospitals
         findNearbyHospitals(lat, lng);
-
       },
 
       (error) => {
-
         console.log(
           "GPS Error:",
           error
@@ -163,7 +148,6 @@ export default function Appointments() {
         setLocationError(
           "Unable to detect your location. Please allow location access in your browser."
         );
-
       },
 
       {
@@ -171,340 +155,209 @@ export default function Appointments() {
         timeout: 10000,
         maximumAge: 0,
       }
-
     );
-
   }, []);
 
-  // ------------------------------------------------
+  // =====================================================
   // FIND NEARBY HOSPITALS
-  // ------------------------------------------------
+  // =====================================================
+  //
+  // Backend will search:
+  //
+  // 10 KM
+  //    ↓
+  // if none
+  //    ↓
+  // 20 KM
+  //    ↓
+  // if none
+  //    ↓
+  // 50 KM
+  //
+  // =====================================================
 
   const findNearbyHospitals = async (
     lat,
     lng
   ) => {
-
     try {
-
       setHospitalLoading(true);
 
-      /*
-        OpenStreetMap Overpass API
+      setLocationError("");
 
-        Search radius:
-        10 KM
-      */
+      console.log(
+        "Searching hospitals near:",
+        lat,
+        lng
+      );
 
-      const query = `
-        [out:json];
-        (
-          node["amenity"="hospital"](around:10000,${lat},${lng});
-          way["amenity"="hospital"](around:10000,${lat},${lng});
-          relation["amenity"="hospital"](around:10000,${lat},${lng});
-        );
-        out center;
-      `;
-
-      const response = await fetch(
-        "https://overpass-api.de/api/interpreter",
+      const response = await axios.get(
+        "http://localhost:5000/nearbyHospitals",
         {
-          method: "POST",
-
-          headers: {
-            "Content-Type":
-              "application/x-www-form-urlencoded",
+          params: {
+            latitude: lat,
+            longitude: lng,
           },
-
-          body:
-            "data=" +
-            encodeURIComponent(query),
         }
       );
 
-      if (!response.ok) {
-
-        throw new Error(
-          "Hospital API request failed"
-        );
-
-      }
-
-      const data =
-        await response.json();
-
-      const hospitalList =
-        data.elements
-          .map((hospital) => {
-
-            const hospitalLat =
-              hospital.lat ??
-              hospital.center?.lat;
-
-            const hospitalLng =
-              hospital.lon ??
-              hospital.center?.lon;
-
-            if (
-              hospitalLat == null ||
-              hospitalLng == null
-            ) {
-
-              return null;
-
-            }
-
-            const distance =
-              calculateDistance(
-                lat,
-                lng,
-                hospitalLat,
-                hospitalLng
-              );
-
-            return {
-
-              id:
-                hospital.id,
-
-              name:
-                hospital.tags?.name ||
-                "Nearby Hospital",
-
-              address:
-                hospital.tags?.["addr:street"] ||
-                hospital.tags?.["addr:city"] ||
-                "Address unavailable",
-
-              phone:
-                hospital.tags?.phone ||
-                hospital.tags?.["contact:phone"] ||
-                "Not available",
-
-              latitude:
-                hospitalLat,
-
-              longitude:
-                hospitalLng,
-
-              distance:
-                distance,
-
-            };
-
-          })
-          .filter(Boolean)
-          .sort(
-            (a, b) =>
-              a.distance -
-              b.distance
-          );
-
-      setHospitals(
-        hospitalList.slice(0, 8)
+      console.log(
+        "Hospital API response:",
+        response.data
       );
 
-    } catch (error) {
+      if (response.data.success) {
+        setHospitals(
+          response.data.hospitals || []
+        );
 
+        if (
+          response.data.hospitals?.length === 0
+        ) {
+          setLocationError(
+            response.data.message ||
+              "No hospitals were found within 50 km of your current location."
+          );
+        }
+      } else {
+        setHospitals([]);
+
+        setLocationError(
+          "Unable to find nearby hospitals."
+        );
+      }
+    } catch (error) {
       console.log(
         "Hospital search error:",
         error
       );
 
+      console.log(
+        "Server response:",
+        error.response?.data
+      );
+
+      setHospitals([]);
+
       setLocationError(
-        "Unable to load nearby hospitals. Please try again."
+        "Unable to load nearby hospitals. Please make sure the backend server is running."
       );
-
     } finally {
-
       setHospitalLoading(false);
-
     }
-
   };
 
-  // ------------------------------------------------
-  // DISTANCE CALCULATION
-  // ------------------------------------------------
-
-  const calculateDistance = (
-    lat1,
-    lon1,
-    lat2,
-    lon2
-  ) => {
-
-    const R = 6371;
-
-    const dLat =
-      toRadians(lat2 - lat1);
-
-    const dLon =
-      toRadians(lon2 - lon1);
-
-    const a =
-      Math.sin(dLat / 2) *
-        Math.sin(dLat / 2) +
-
-      Math.cos(
-        toRadians(lat1)
-      ) *
-        Math.cos(
-          toRadians(lat2)
-        ) *
-        Math.sin(dLon / 2) *
-        Math.sin(dLon / 2);
-
-    const c =
-      2 *
-      Math.atan2(
-        Math.sqrt(a),
-        Math.sqrt(1 - a)
-      );
-
-    return R * c;
-
-  };
-
-  const toRadians = (degrees) => {
-
-    return (
-      degrees *
-      (Math.PI / 180)
-    );
-
-  };
-
-  // ------------------------------------------------
+  // =====================================================
   // SELECT HOSPITAL
-  // ------------------------------------------------
+  // =====================================================
 
   const handleHospitalSelect = (
     hospital
   ) => {
-
-    setSelectedHospital(
-      hospital
-    );
+    setSelectedHospital(hospital);
 
     setDoctor("");
-
   };
 
-  // ------------------------------------------------
+  // =====================================================
   // CONFIRM APPOINTMENT
-  // ------------------------------------------------
+  // =====================================================
 
-  const handleConfirmAppointment =
-    () => {
-
-      if (!selectedHospital) {
-
-        alert(
-          "Please select a hospital."
-        );
-
-        return;
-
-      }
-
-      if (!doctor) {
-
-        alert(
-          "Please select a doctor."
-        );
-
-        return;
-
-      }
-
-      if (!date) {
-
-        alert(
-          "Please select an appointment date."
-        );
-
-        return;
-
-      }
-
-      if (!time) {
-
-        alert(
-          "Please select an appointment time."
-        );
-
-        return;
-
-      }
-
-      const appointment = {
-
-        disease:
-
-          disease ||
-          "Not specified",
-
-        specialist,
-
-        hospital:
-          selectedHospital.name,
-
-        hospitalAddress:
-          selectedHospital.address,
-
-        hospitalLatitude:
-          selectedHospital.latitude,
-
-        hospitalLongitude:
-          selectedHospital.longitude,
-
-        patientLatitude:
-          latitude,
-
-        patientLongitude:
-          longitude,
-
-        doctor,
-
-        date,
-
-        time,
-
-        reason,
-
-        status:
-          "Confirmed",
-
-        createdAt:
-          new Date().toISOString(),
-
-      };
-
-      console.log(
-        "Appointment:",
-        appointment
+  const handleConfirmAppointment = () => {
+    if (!selectedHospital) {
+      alert(
+        "Please select a hospital."
       );
 
-      localStorage.setItem(
-        "appointment",
-        JSON.stringify(
-          appointment
-        )
+      return;
+    }
+
+    if (!doctor) {
+      alert(
+        "Please select a doctor."
       );
 
-      setSuccess(true);
+      return;
+    }
 
+    if (!date) {
+      alert(
+        "Please select an appointment date."
+      );
+
+      return;
+    }
+
+    if (!time) {
+      alert(
+        "Please select an appointment time."
+      );
+
+      return;
+    }
+
+    const appointment = {
+      disease:
+        disease ||
+        "Not specified",
+
+      specialist,
+
+      hospital:
+        selectedHospital.name,
+
+      hospitalAddress:
+        selectedHospital.address,
+
+      hospitalLatitude:
+        selectedHospital.latitude,
+
+      hospitalLongitude:
+        selectedHospital.longitude,
+
+      hospitalDistance:
+        selectedHospital.distance,
+
+      patientLatitude:
+        latitude,
+
+      patientLongitude:
+        longitude,
+
+      doctor,
+
+      date,
+
+      time,
+
+      reason,
+
+      status:
+        "Confirmed",
+
+      createdAt:
+        new Date().toISOString(),
     };
 
-  // ------------------------------------------------
+    console.log(
+      "Appointment:",
+      appointment
+    );
+
+    localStorage.setItem(
+      "appointment",
+      JSON.stringify(appointment)
+    );
+
+    setSuccess(true);
+  };
+
+  // =====================================================
   // LOADING GPS
-  // ------------------------------------------------
+  // =====================================================
 
   if (locationLoading) {
-
     return (
-
       <Box
         sx={{
           minHeight: "100vh",
@@ -514,7 +367,6 @@ export default function Appointments() {
           bgcolor: "#F5F8FC",
         }}
       >
-
         <Paper
           sx={{
             p: 6,
@@ -523,7 +375,6 @@ export default function Appointments() {
             width: 430,
           }}
         >
-
           <MyLocationIcon
             sx={{
               fontSize: 65,
@@ -553,23 +404,17 @@ export default function Appointments() {
               mt: 4,
             }}
           />
-
         </Paper>
-
       </Box>
-
     );
-
   }
 
-  // ------------------------------------------------
+  // =====================================================
   // SUCCESS SCREEN
-  // ------------------------------------------------
+  // =====================================================
 
   if (success) {
-
     return (
-
       <Box
         sx={{
           minHeight: "100vh",
@@ -580,7 +425,6 @@ export default function Appointments() {
           p: 3,
         }}
       >
-
         <Paper
           sx={{
             maxWidth: 650,
@@ -590,7 +434,6 @@ export default function Appointments() {
             borderRadius: 5,
           }}
         >
-
           <CheckCircleIcon
             sx={{
               fontSize: 80,
@@ -615,20 +458,38 @@ export default function Appointments() {
           </Typography>
 
           <Divider
-            sx={{ my: 3 }}
+            sx={{
+              my: 3,
+            }}
           />
 
-          <Typography
-            fontWeight="bold"
-          >
+          <Typography fontWeight="bold">
             {selectedHospital?.name}
           </Typography>
 
-          <Typography>
+          <Typography
+            color="text.secondary"
+            mt={1}
+          >
+            {selectedHospital?.address}
+          </Typography>
+
+          <Typography
+            color="primary"
+            mt={1}
+          >
+            📍{" "}
+            {selectedHospital?.distance?.toFixed(
+              2
+            )}{" "}
+            km from your location
+          </Typography>
+
+          <Typography mt={1}>
             {doctor}
           </Typography>
 
-          <Typography>
+          <Typography mt={1}>
             {date} at {time}
           </Typography>
 
@@ -649,21 +510,16 @@ export default function Appointments() {
           >
             Go to Dashboard
           </Button>
-
         </Paper>
-
       </Box>
-
     );
-
   }
 
-  // ------------------------------------------------
+  // =====================================================
   // MAIN PAGE
-  // ------------------------------------------------
+  // =====================================================
 
   return (
-
     <Box
       sx={{
         minHeight: "100vh",
@@ -674,7 +530,6 @@ export default function Appointments() {
         },
       }}
     >
-
       <Paper
         sx={{
           maxWidth: 1200,
@@ -687,8 +542,9 @@ export default function Appointments() {
           boxShadow: 3,
         }}
       >
-
-        {/* HEADER */}
+        {/* =================================================
+            HEADER
+        ================================================= */}
 
         <Box
           display="flex"
@@ -697,9 +553,7 @@ export default function Appointments() {
           flexWrap="wrap"
           gap={2}
         >
-
           <Box>
-
             <Typography
               variant="h4"
               fontWeight="bold"
@@ -715,7 +569,6 @@ export default function Appointments() {
               Find a nearby hospital and
               book your medical consultation.
             </Typography>
-
           </Box>
 
           <Chip
@@ -729,33 +582,28 @@ export default function Appointments() {
               px: 1,
             }}
           />
-
         </Box>
 
-        <Divider
-          sx={{ my: 4 }}
-        />
+        <Divider sx={{ my: 4 }} />
 
-        {/* LOCATION */}
+        {/* =================================================
+            LOCATION
+        ================================================= */}
 
         <Paper
           variant="outlined"
           sx={{
             p: 3,
             borderRadius: 4,
-            mb: 3,
+            mb: 4,
           }}
         >
-
           <Box
             display="flex"
             alignItems="center"
             gap={1}
           >
-
-            <LocationOnIcon
-              color="error"
-            />
+            <LocationOnIcon color="error" />
 
             <Typography
               variant="h6"
@@ -763,39 +611,49 @@ export default function Appointments() {
             >
               Your Current Location
             </Typography>
-
           </Box>
 
           {latitude && longitude ? (
-
             <>
-
               <Alert
                 severity="success"
                 sx={{ mt: 2 }}
               >
-                Location detected successfully.
+                Location detected
+                successfully.
               </Alert>
 
-              <Typography
-                mt={2}
-                color="text.secondary"
+              <Box
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: {
+                    xs: "1fr",
+                    sm: "1fr 1fr",
+                  },
+                  gap: 2,
+                  mt: 2,
+                }}
               >
-                Latitude:{" "}
-                {latitude.toFixed(6)}
-              </Typography>
+                <Typography
+                  color="text.secondary"
+                >
+                  Latitude:{" "}
+                  <strong>
+                    {latitude.toFixed(6)}
+                  </strong>
+                </Typography>
 
-              <Typography
-                color="text.secondary"
-              >
-                Longitude:{" "}
-                {longitude.toFixed(6)}
-              </Typography>
-
+                <Typography
+                  color="text.secondary"
+                >
+                  Longitude:{" "}
+                  <strong>
+                    {longitude.toFixed(6)}
+                  </strong>
+                </Typography>
+              </Box>
             </>
-
           ) : (
-
             <Alert
               severity="warning"
               sx={{ mt: 2 }}
@@ -803,23 +661,20 @@ export default function Appointments() {
               {locationError ||
                 "Location unavailable."}
             </Alert>
-
           )}
-
         </Paper>
 
-        {/* HOSPITALS */}
+        {/* =================================================
+            HOSPITALS
+        ================================================= */}
 
         <Box
           display="flex"
           alignItems="center"
           gap={1}
-          mb={2}
+          mb={1}
         >
-
-          <LocalHospitalIcon
-            color="primary"
-          />
+          <LocalHospitalIcon color="primary" />
 
           <Typography
             variant="h5"
@@ -827,24 +682,24 @@ export default function Appointments() {
           >
             Nearby Hospitals
           </Typography>
-
         </Box>
 
         <Typography
           color="text.secondary"
           mb={3}
         >
-          Hospitals are sorted by distance
-          from your current location.
+          Hospitals are sorted from nearest
+          to farthest from your current
+          location.
         </Typography>
 
-        {hospitalLoading ? (
+        {/* SEARCH STATUS */}
 
+        {hospitalLoading ? (
           <Box
             textAlign="center"
             py={5}
           >
-
             <CircularProgress />
 
             <Typography
@@ -854,149 +709,171 @@ export default function Appointments() {
               Finding nearby hospitals...
             </Typography>
 
+            <Typography
+              mt={1}
+              fontSize={13}
+              color="text.secondary"
+            >
+              Searching within 10 km,
+              then 20 km and 50 km if
+              necessary.
+            </Typography>
           </Box>
-
         ) : hospitals.length === 0 ? (
-
           <Alert severity="info">
-            No hospitals were found within
-            10 km of your current location.
+            {locationError ||
+              "No hospitals were found within 50 km of your current location."}
           </Alert>
-
         ) : (
+          <>
+            <Alert
+              severity="success"
+              sx={{
+                mb: 3,
+              }}
+            >
+              Found {hospitals.length} nearby
+              hospital
+              {hospitals.length > 1
+                ? "s"
+                : ""}.
+            </Alert>
 
-          <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: {
-                xs: "1fr",
-                md: "1fr 1fr",
-              },
-              gap: 2,
-            }}
-          >
+            {/* HOSPITAL GRID */}
 
-            {hospitals.map(
-              (hospital) => {
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns: {
+                  xs: "1fr",
+                  md: "1fr 1fr",
+                },
+                gap: 2,
+              }}
+            >
+              {hospitals.map(
+                (hospital) => {
+                  const selected =
+                    selectedHospital?.id ===
+                    hospital.id;
 
-                const selected =
-                  selectedHospital?.id ===
-                  hospital.id;
-
-                return (
-
-                  <Paper
-                    key={hospital.id}
-                    variant="outlined"
-                    sx={{
-                      p: 3,
-                      borderRadius: 4,
-                      cursor: "pointer",
-                      border:
-                        selected
+                  return (
+                    <Paper
+                      key={hospital.id}
+                      variant="outlined"
+                      sx={{
+                        p: 3,
+                        borderRadius: 4,
+                        cursor: "pointer",
+                        border: selected
                           ? "2px solid #1976d2"
                           : "1px solid #ddd",
-                      bgcolor:
-                        selected
+                        bgcolor: selected
                           ? "#F0F7FF"
                           : "white",
-                      transition:
-                        "0.2s",
-                      "&:hover": {
-                        boxShadow: 3,
-                      },
-                    }}
-                    onClick={() =>
-                      handleHospitalSelect(
-                        hospital
-                      )
-                    }
-                  >
+                        transition:
+                          "0.2s",
 
-                    <Box
-                      display="flex"
-                      justifyContent="space-between"
-                      alignItems="flex-start"
-                      gap={2}
+                        "&:hover": {
+                          boxShadow: 3,
+                          transform:
+                            "translateY(-2px)",
+                        },
+                      }}
+                      onClick={() =>
+                        handleHospitalSelect(
+                          hospital
+                        )
+                      }
                     >
+                      <Box
+                        display="flex"
+                        justifyContent="space-between"
+                        alignItems="flex-start"
+                        gap={2}
+                      >
+                        <Box>
+                          <Typography
+                            variant="h6"
+                            fontWeight="bold"
+                          >
+                            🏥{" "}
+                            {hospital.name}
+                          </Typography>
 
-                      <Box>
+                          <Typography
+                            color="text.secondary"
+                            mt={1}
+                          >
+                            📍{" "}
+                            {hospital.address ||
+                              "Address unavailable"}
+                          </Typography>
 
-                        <Typography
-                          variant="h6"
-                          fontWeight="bold"
-                        >
-                          {hospital.name}
-                        </Typography>
+                          <Typography
+                            mt={1}
+                            color="primary"
+                            fontWeight="bold"
+                          >
+                            📏{" "}
+                            {Number(
+                              hospital.distance
+                            ).toFixed(2)}{" "}
+                            km away
+                          </Typography>
 
-                        <Typography
-                          color="text.secondary"
-                          mt={1}
-                        >
-                          📍{" "}
-                          {hospital.address}
-                        </Typography>
+                          {hospital.phone && (
+                            <Typography
+                              mt={1}
+                              color="text.secondary"
+                            >
+                              ☎{" "}
+                              {hospital.phone}
+                            </Typography>
+                          )}
+                        </Box>
 
-                        <Typography
-                          mt={1}
-                          color="primary"
-                          fontWeight="bold"
-                        >
-                          📏{" "}
-                          {hospital.distance.toFixed(
-                            2
-                          )}{" "}
-                          km away
-                        </Typography>
-
+                        {selected && (
+                          <CheckCircleIcon
+                            color="primary"
+                          />
+                        )}
                       </Box>
 
-                      {selected && (
-
-                        <CheckCircleIcon
-                          color="primary"
-                        />
-
-                      )}
-
-                    </Box>
-
-                    <Button
-                      variant={
-                        selected
-                          ? "contained"
-                          : "outlined"
-                      }
-                      fullWidth
-                      sx={{
-                        mt: 2,
-                        borderRadius: 2,
-                      }}
-                    >
-                      {selected
-                        ? "Selected"
-                        : "Select Hospital"}
-                    </Button>
-
-                  </Paper>
-
-                );
-
-              }
-            )}
-
-          </Box>
-
+                      <Button
+                        variant={
+                          selected
+                            ? "contained"
+                            : "outlined"
+                        }
+                        fullWidth
+                        sx={{
+                          mt: 2,
+                          borderRadius: 2,
+                        }}
+                      >
+                        {selected
+                          ? "✓ Selected"
+                          : "Select Hospital"}
+                      </Button>
+                    </Paper>
+                  );
+                }
+              )}
+            </Box>
+          </>
         )}
 
-        {/* APPOINTMENT FORM */}
+        {/* =================================================
+            APPOINTMENT FORM
+        ================================================= */}
 
         {selectedHospital && (
-
           <>
-
             <Divider
-              sx={{ my: 4 }}
+              sx={{
+                my: 4,
+              }}
             />
 
             <Typography
@@ -1014,27 +891,52 @@ export default function Appointments() {
                 borderRadius: 4,
               }}
             >
+              {/* SELECTED HOSPITAL */}
 
-              <Typography
-                fontWeight="bold"
-                mb={1}
+              <Box
+                sx={{
+                  p: 2,
+                  mb: 3,
+                  borderRadius: 3,
+                  bgcolor: "#F0F7FF",
+                }}
               >
-                Selected Hospital
-              </Typography>
+                <Typography
+                  fontWeight="bold"
+                >
+                  Selected Hospital
+                </Typography>
 
-              <Typography
-                color="primary"
-                variant="h6"
-              >
-                {selectedHospital.name}
-              </Typography>
+                <Typography
+                  color="primary"
+                  variant="h6"
+                  mt={0.5}
+                >
+                  🏥{" "}
+                  {selectedHospital.name}
+                </Typography>
 
-              <Typography
-                color="text.secondary"
-                mb={3}
-              >
-                {selectedHospital.address}
-              </Typography>
+                <Typography
+                  color="text.secondary"
+                  mt={0.5}
+                >
+                  {selectedHospital.address}
+                </Typography>
+
+                <Typography
+                  color="primary"
+                  mt={0.5}
+                  fontWeight="bold"
+                >
+                  📍{" "}
+                  {Number(
+                    selectedHospital.distance
+                  ).toFixed(2)}{" "}
+                  km from your location
+                </Typography>
+              </Box>
+
+              {/* FORM GRID */}
 
               <Box
                 sx={{
@@ -1046,7 +948,6 @@ export default function Appointments() {
                   gap: 3,
                 }}
               >
-
                 {/* SPECIALIST */}
 
                 <TextField
@@ -1069,7 +970,6 @@ export default function Appointments() {
                   }
                   fullWidth
                 >
-
                   <MenuItem value="">
                     Select Doctor
                   </MenuItem>
@@ -1089,7 +989,6 @@ export default function Appointments() {
                   <MenuItem value="Dr. Meena">
                     Dr. Meena
                   </MenuItem>
-
                 </TextField>
 
                 {/* DATE */}
@@ -1107,10 +1006,9 @@ export default function Appointments() {
                     shrink: true,
                   }}
                   inputProps={{
-                    min:
-                      new Date()
-                        .toISOString()
-                        .split("T")[0],
+                    min: new Date()
+                      .toISOString()
+                      .split("T")[0],
                   }}
                   fullWidth
                 />
@@ -1128,7 +1026,6 @@ export default function Appointments() {
                   }
                   fullWidth
                 >
-
                   <MenuItem value="">
                     Select Time
                   </MenuItem>
@@ -1160,9 +1057,7 @@ export default function Appointments() {
                   <MenuItem value="05:00 PM">
                     05:00 PM
                   </MenuItem>
-
                 </TextField>
-
               </Box>
 
               {/* REASON */}
@@ -1191,7 +1086,6 @@ export default function Appointments() {
                 justifyContent="center"
                 mt={4}
               >
-
                 <Button
                   variant="contained"
                   size="large"
@@ -1211,14 +1105,12 @@ export default function Appointments() {
                 >
                   Confirm Appointment
                 </Button>
-
               </Box>
-
             </Paper>
-
           </>
-
         )}
+
+        {/* FOOTER */}
 
         <Typography
           textAlign="center"
@@ -1226,13 +1118,10 @@ export default function Appointments() {
           fontSize={13}
           mt={4}
         >
-          📍 Location is used only to suggest
-          nearby hospitals.
+          📍 Location is used only to
+          suggest nearby hospitals.
         </Typography>
-
       </Paper>
-
     </Box>
-
   );
 }
