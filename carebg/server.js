@@ -140,34 +140,16 @@ const Prediction = mongoose.model(
 // APPOINTMENT SCHEMA
 // =====================================================
 
-const appointmentSchema = new mongoose.Schema(
-  {
+const appointmentSchema = new mongoose.Schema({
     patientId: String,
     patientName: String,
-    patientEmail: String,
-
-    disease: {
-      type: String,
-      default: "General Consultation",
-    },
-
-    specialist: {
-      type: String,
-      default: "General Physician",
-    },
-
-    hospital: {
-      name: String,
-      address: String,
-      latitude: Number,
-      longitude: Number,
-    },
-
+    disease: { type: String,default: "General Consultation",},
+    specialist: {  type: String,   default: "General Physician",},
+    hospital: { name: String,  address: String,  latitude: Number,longitude: Number,},
     doctor: {
       name: String,
       specialization: String,
     },
-
     appointmentDate: String,
     appointmentTime: String,
 
@@ -714,39 +696,286 @@ const mediumRiskDiseases = [
 // =====================================================
 // RISK ASSESSMENT
 // =====================================================
+// =====================================================
+// CREATE / CONFIRM APPOINTMENT
+// =====================================================
 
-app.post(
-  "/riskAssessment",
-  async (req, res) => {
+app.post("/appointments", async (req, res) => {
 
+  try {
+
+    console.log("\n======================================");
+    console.log("📅 APPOINTMENT REQUEST");
+    console.log("======================================");
+
+    const {
+      disease,
+      specialist,
+
+      hospital,
+      doctor,
+
+      appointmentDate,
+      appointmentTime,
+
+      patientLocation,
+
+      notes,
+    } = req.body;
+
+    const lastlogin=LoginLog.findOne().sort({ _id: -1 });
+    // =================================================
+    // VALIDATION
+    // =================================================
+
+    if (!lastlogin) {
+      return res.status(400).json({
+        success: false,
+        message: "Patient ID is required.",
+      });
+    }
+    if (!hospital || !hospital.name) {
+      return res.status(400).json({
+        success: false,
+        message: "Please select a hospital.",
+      });
+    }
+
+    if (!doctor || !doctor.name) {
+      return res.status(400).json({
+        success: false,
+        message: "Please select a doctor.",
+      });
+    }
+
+    if (!appointmentDate) {
+      return res.status(400).json({
+        success: false,
+        message: "Please select an appointment date.",
+      });
+    }
+
+    if (!appointmentTime) {
+      return res.status(400).json({
+        success: false,
+        message: "Please select an appointment time.",
+      });
+    }
+
+
+    // =================================================
+    // CHECK DOCTOR AVAILABILITY
+    // =================================================
+
+    const existingAppointment =
+      await Appointment.findOne({
+
+        "doctor.name": doctor.name,
+
+        appointmentDate:
+          appointmentDate,
+
+        appointmentTime:
+          appointmentTime,
+
+        status: {
+          $in: [
+            "Pending",
+            "Confirmed",
+          ],
+        },
+
+      });
+
+
+    if (existingAppointment) {
+
+      return res.status(409).json({
+
+        success: false,
+
+        message:
+          "This doctor is already booked for the selected date and time. Please choose another time.",
+
+      });
+
+    }
+
+
+    // =================================================
+    // CREATE APPOINTMENT
+    // =================================================
+
+    const appointment = new Appointment({
+        patientId: lastlogin.patientId,
+        patientName: lastlogin.patientName,
+        disease:
+          disease ||
+          "General Consultation",
+
+
+        specialist:
+          specialist ||
+          "General Physician",
+
+
+        hospital: {
+
+          name:
+            hospital.name,
+
+          address:
+            hospital.address ||
+            "Address unavailable",
+
+          latitude:
+            hospital.latitude || null,
+
+          longitude:
+            hospital.longitude || null,
+
+        },
+
+
+        doctor: {
+
+          name:
+            doctor.name,
+
+          specialization:
+            doctor.specialization ||
+            specialist ||
+            "General Physician",
+
+        },
+
+
+        appointmentDate,
+
+        appointmentTime,
+
+
+        patientLocation: {
+
+          latitude:
+            patientLocation?.latitude ||
+            null,
+
+          longitude:
+            patientLocation?.longitude ||
+            null,
+
+        },
+
+
+        status:
+          "Confirmed",
+
+
+        notes:
+          notes || "",
+
+      });
+
+
+    // =================================================
+    // SAVE TO MONGODB
+    // =================================================
+
+    const savedAppointment =
+      await appointment.save();
+
+
+    console.log(
+      "✅ APPOINTMENT CONFIRMED"
+    );
+
+    console.log(
+      "Patient:",
+      savedAppointment.patientName
+    );
+
+    console.log(
+      "Hospital:",
+      savedAppointment.hospital.name
+    );
+
+    console.log(
+      "Doctor:",
+      savedAppointment.doctor.name
+    );
+
+    console.log(
+      "Date:",
+      savedAppointment.appointmentDate
+    );
+
+    console.log(
+      "Time:",
+      savedAppointment.appointmentTime
+    );
+
+    console.log(
+      "======================================"
+    );
+
+
+    // =================================================
+    // SEND RESPONSE TO FRONTEND
+    // =================================================
+
+    return res.status(201).json({
+
+      success: true,
+
+      message:
+        "Appointment confirmed successfully.",
+
+      appointment:
+        savedAppointment,
+
+    });
+
+
+  } catch (error) {
+
+    console.error(
+      "❌ APPOINTMENT ERROR:"
+    );
+
+    console.error(error);
+
+
+    return res.status(500).json({
+
+      success: false,
+
+      message:
+        "Failed to confirm appointment.",
+
+      error:
+        error.message,
+
+    });
+
+  }
+
+});
+app.post( "/riskAssessment",  async (req, res) => {
     try {
-
       const {
-        severity,
-      } = req.body;
-
-      const lastLogin =
-        await LoginLog
-          .findOne()
-          .sort({ _id: -1 });
-
+        severity,} = req.body;
+      const lastLogin =  await LoginLog  .findOne()  .sort({ _id: -1 });
       if (!lastLogin) {
-
         return res.status(404).json({
-
           success: false,
           message: "No Login Found",
-
         });
-
       }
-
       const patient =
         await Patient.findOne({
-
           patientId:
             lastLogin.PatientId,
-
         });
 
       if (!patient) {

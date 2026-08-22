@@ -262,99 +262,238 @@ export default function Appointments() {
   // =====================================================
   // CONFIRM APPOINTMENT
   // =====================================================
+ const handleConfirmAppointment = async () => {
 
-  const handleConfirmAppointment = () => {
-    if (!selectedHospital) {
-      alert(
-        "Please select a hospital."
-      );
+  // ============================================
+  // VALIDATION
+  // ============================================
 
-      return;
-    }
+  if (!selectedHospital) {
+    alert("Please select a hospital.");
+    return;
+  }
 
-    if (!doctor) {
-      alert(
-        "Please select a doctor."
-      );
+  if (!doctor) {
+    alert("Please select a doctor.");
+    return;
+  }
 
-      return;
-    }
+  if (!date) {
+    alert("Please select an appointment date.");
+    return;
+  }
 
-    if (!date) {
-      alert(
-        "Please select an appointment date."
-      );
+  if (!time) {
+    alert("Please select an appointment time.");
+    return;
+  }
 
-      return;
-    }
 
-    if (!time) {
-      alert(
-        "Please select an appointment time."
-      );
+  try {
 
-      return;
-    }
+    // ============================================
+    // GET PATIENT DATA
+    // ============================================
 
-    const appointment = {
+    const patientData =
+      JSON.parse(
+        localStorage.getItem("patient")
+      ) || {};
+
+    const patientId =
+      patientData.patientId ||
+      localStorage.getItem("patientId");
+
+    const patientName =
+      patientData.name ||
+      patientData.patientName ||
+      localStorage.getItem("patientName");
+
+    const patientEmail =
+      patientData.email ||
+      localStorage.getItem("patientEmail");
+
+    const appointmentData = {
+
+      // Disease
       disease:
         disease ||
-        "Not specified",
+        "General Consultation",
 
-      specialist,
 
-      hospital:
-        selectedHospital.name,
+      // Specialist
+      specialist:
+        specialist ||
+        "General Physician",
 
-      hospitalAddress:
-        selectedHospital.address,
 
-      hospitalLatitude:
-        selectedHospital.latitude,
+      // Hospital
+      hospital: {
 
-      hospitalLongitude:
-        selectedHospital.longitude,
+        name:
+          selectedHospital.name,
 
-      hospitalDistance:
-        selectedHospital.distance,
+        address:
+          selectedHospital.address ||
+          "Address unavailable",
 
-      patientLatitude:
-        latitude,
+        latitude:
+          selectedHospital.latitude ||
+          null,
 
-      patientLongitude:
-        longitude,
+        longitude:
+          selectedHospital.longitude ||
+          null,
 
-      doctor,
+      },
 
-      date,
 
-      time,
+      // Doctor
+      doctor: {
 
-      reason,
+        name:
+          doctor,
 
-      status:
-        "Confirmed",
+        specialization:
+          specialist ||
+          "General Physician",
 
-      createdAt:
-        new Date().toISOString(),
+      },
+
+
+      // Appointment
+      appointmentDate:
+        date,
+
+      appointmentTime:
+        time,
+
+
+      // Patient GPS location
+      patientLocation: {
+
+        latitude:
+          latitude ||
+          null,
+
+        longitude:
+          longitude ||
+          null,
+
+      },
+
+
+      // Reason / notes
+      notes:
+        reason ||
+        "",
+
     };
 
+
     console.log(
-      "Appointment:",
-      appointment
+      "📅 Sending appointment:",
+      appointmentData
     );
 
-    localStorage.setItem(
-      "appointment",
-      JSON.stringify(appointment)
+
+    // ============================================
+    // CALL BACKEND API
+    // ============================================
+
+    const response = await axios.post(
+
+      "http://localhost:5000/appointments",
+
+      appointmentData,
+
+      {
+        headers: {
+          "Content-Type":
+            "application/json",
+        },
+      }
+
     );
 
-    setSuccess(true);
-  };
 
-  // =====================================================
-  // LOADING GPS
-  // =====================================================
+    console.log(
+      "✅ Backend response:",
+      response.data
+    );
+
+
+    // ============================================
+    // SUCCESS
+    // ============================================
+
+    if (response.data.success) {
+
+      // Save confirmed appointment locally
+      localStorage.setItem(
+
+        "appointment",
+
+        JSON.stringify(
+          response.data.appointment
+        )
+
+      );
+
+
+      // Show success UI
+      setSuccess(true);
+
+
+      alert(
+        "Appointment confirmed successfully!"
+      );
+
+    }
+
+
+  } catch (error) {
+
+    // ============================================
+    // ERROR HANDLING
+    // ============================================
+
+    console.error(
+      "❌ Appointment booking error:",
+      error
+    );
+
+
+    if (error.response) {
+
+      console.error(
+        "Backend error:",
+        error.response.data
+      );
+
+
+      alert(
+
+        error.response.data.message ||
+
+        "Failed to confirm appointment."
+
+      );
+
+    } else {
+
+      alert(
+
+        "Unable to connect to backend. " +
+        "Make sure your server is running on port 5000."
+
+      );
+
+    }
+
+  }
+
+};
 
   if (locationLoading) {
     return (
@@ -1092,9 +1231,7 @@ export default function Appointments() {
                   startIcon={
                     <CalendarMonthIcon />
                   }
-                  onClick={
-                    handleConfirmAppointment
-                  }
+                  onClick={handleConfirmAppointment}
                   sx={{
                     px: 6,
                     py: 1.5,
@@ -1118,7 +1255,7 @@ export default function Appointments() {
           fontSize={13}
           mt={4}
         >
-          📍 Location is used only to
+         Location is used only to
           suggest nearby hospitals.
         </Typography>
       </Paper>
