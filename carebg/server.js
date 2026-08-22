@@ -817,8 +817,6 @@ app.post("/appointments", async (req, res) => {
         specialist:
           specialist ||
           "General Physician",
-
-
         hospital: {
 
           name:
