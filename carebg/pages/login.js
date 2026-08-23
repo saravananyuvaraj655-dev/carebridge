@@ -61,10 +61,12 @@ export default function PatientLogin() {
         "patient",
         JSON.stringify(res.data.patient)
       );
-
-      alert("Login Successful");
-
-      router.push("/patientdash");
+       alert(res.data.role);
+  if(res.data.role === "patient") { 
+      router.push("/patientdash");}
+  else{
+    router.push("/doctordash");
+  }
     } catch (err) {
       alert(err.response?.data?.message || "Login Failed");
     } finally {

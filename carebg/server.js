@@ -458,14 +458,9 @@ app.post("/login", async (req, res) => {
     });
 
     if (doctor) {
+      
 
-      const isMatch =
-        await bcrypt.compare(
-          password,
-          doctor.password
-        );
-
-      if (!isMatch) {
+      if (password!=doctor.password ){
 
         return res.status(400).json({
 
@@ -504,15 +499,10 @@ app.post("/login", async (req, res) => {
       // --------------------------------
 
       return res.status(200).json({
-
         success: true,
-
         message: "Doctor Login Successful",
-
         role: "doctor",
-
         user: {
-
           doctorId: doctor.doctorId,
 
           name: doctor.name,
