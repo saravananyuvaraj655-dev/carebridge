@@ -555,53 +555,227 @@ app.post("/login", async (req, res) => {
 
 });
 
-
-
-
 // =====================================================
-// DOCTOR APPOINTMENTS
+// DOCTOR WELCOME CARD
 // =====================================================
+app.get("/doctor/welcome", async (req, res) => {
 
-app.get("/doctor/:doctorId/appointments",
-  async (req, res) => {
-    try {
-      const { doctorId } = req.params;
-      const appointments =
-        await Appointment.find({
+  try {
 
-          doctorId
+    const latestLogin = await LoginLog
+      .findOne()
+      .sort({ createdAt: -1 });
 
-        }).sort({
+    if (!latestLogin) {
 
-          appointmentDate: 1
-
-        });
-
-      res.status(200).json({
-
-        success: true,
-
-        appointments
-
+      return res.status(404).json({
+        success: false,
+        message: "No login found"
       });
 
     }
 
-    catch (error) {
+    const doctor = await Doctor.findOne({
+      doctorId: latestLogin.DoctorId
+    }).select(
+      "doctorId name specialization qualification experience hospital status"
+    );
 
-      res.status(500).json({
+    if (!doctor) {
+
+      return res.status(404).json({
+        success: false,
+        message: "Doctor not found"
+      });
+
+    }
+
+    console.log("Doctor found:", doctor);
+
+    res.json({
+      success: true,
+      doctor
+    });
+
+  } catch (error) {
+
+    console.error(error);
+
+    res.status(500).json({
+      success: false,
+      message: error.message
+    });
+
+  }
+
+});
+// =====================================================
+// DOCTOR DASHBOARD STATISTICS
+// =====================================================
+
+app.get("/doctor/dashboard/stats", async (req, res) => {
+
+  try {
+
+    // -------------------------------------------------
+    // TEMPORARY: Get logged-in doctor
+    // -------------------------------------------------
+    // Later we will get doctorId from JWT/session.
+    // For now we use DOC001.
+    // -------------------------------------------------
+
+    const doctorId = "DOC001";
+
+
+    // -------------------------------------------------
+    // Check Doctor
+    // -------------------------------------------------
+
+    const doctor = await Doctor.findOne({
+      doctorId: doctorId
+    });
+
+    if (!doctor) {
+
+      return res.status(404).json({
 
         success: false,
 
-        message: error.message
+        message: "Doctor not found"
 
       });
 
     }
 
-  }
-);
 
+    // -------------------------------------------------
+    // Today's Date
+    // -------------------------------------------------
+
+    const startOfDay = new Date();
+
+    startOfDay.setHours(
+      0,
+      0,
+      0,
+      0
+    );
+
+
+    const endOfDay = new Date();
+
+    endOfDay.setHours(
+      23,
+      59,
+      59,
+      999
+    );
+
+
+    // -------------------------------------------------
+    // Today's Appointments
+    // -------------------------------------------------
+
+    const todayAppointments =
+      await Appointment.countDocuments({
+
+        doctorId: doctorId,
+
+        appointmentDate: {
+          $gte: startOfDay,
+          $lte: endOfDay
+        }
+
+      });
+
+
+    // -------------------------------------------------
+    // Pending Appointments
+    // -------------------------------------------------
+
+    const pendingAppointments =
+      await Appointment.countDocuments({
+
+        doctorId: doctorId,
+
+        status: "Pending"
+
+      });
+
+
+    // -------------------------------------------------
+    // Completed Consultations
+    // -------------------------------------------------
+
+    const completedConsultations =
+      await Appointment.countDocuments({
+
+        doctorId: doctorId,
+
+        status: "Completed"
+
+      });
+
+
+    // -------------------------------------------------
+    // Total Unique Patients
+    // -------------------------------------------------
+
+    const uniquePatients =
+      await Appointment.distinct(
+        "patientId",
+        {
+          doctorId: doctorId
+        }
+      );
+    
+
+    const totalPatients =
+      uniquePatients.length;
+
+
+    // -------------------------------------------------
+    // Response
+    // -------------------------------------------------
+
+    res.status(200).json({
+
+      success: true,
+
+      statistics: {
+
+        todayAppointments,
+
+        totalPatients,
+
+        pendingAppointments,
+
+        completedConsultations
+
+      }
+
+    });
+
+  }
+
+  catch (error) {
+
+    console.error(
+      "Dashboard Statistics Error:",
+      error
+    );
+
+    res.status(500).json({
+
+      success: false,
+
+      message: error.message
+
+    });
+
+  }
+
+});
 // =====================================================
 // UPDATE APPOINTMENT STATUS
 // =====================================================
