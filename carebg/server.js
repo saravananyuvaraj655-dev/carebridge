@@ -114,6 +114,55 @@ const Symptom = mongoose.model(
   symptomSchema
 );
 
+// =====================================================
+// OFFLINE ASSESSMENT SCHEMA
+// =====================================================
+
+const offlineAssessmentSchema = new mongoose.Schema({
+
+  patientId: {
+    type: String,
+    required: true
+  },
+
+  symptoms: {
+    type: [String],
+    default: []
+  },
+
+  severity: {
+    type: Number,
+    default: 0
+  },
+
+  predictions: {
+    type: Array,
+    default: []
+  },
+
+  risk: {
+    type: Object,
+    default: {}
+  },
+
+  createdAt: {
+    type: Date,
+    default: Date.now
+  },
+
+  syncedAt: {
+    type: Date,
+    default: Date.now
+  }
+
+});
+
+const OfflineAssessment =
+  mongoose.model(
+    "OfflineAssessment",
+    offlineAssessmentSchema
+  );
+
 const doctorSchema = new mongoose.Schema({
   doctorId: {  type: String, unique: true},
   name: {   type: String,required: true},
@@ -548,6 +597,106 @@ app.post("/login", async (req, res) => {
       success: false,
 
       message: error.message
+
+    });
+
+  }
+
+});
+
+// =====================================================
+// OFFLINE ASSESSMENT SYNC
+// =====================================================
+
+app.post("/api/offline-sync", async (req, res) => {
+
+  try {
+
+    const {
+      patientId,
+      assessment
+    } = req.body;
+
+    // Validate patient ID
+    if (!patientId) {
+
+      return res.status(400).json({
+        success: false,
+        message: "Patient ID is required"
+      });
+
+    }
+
+    // Validate assessment
+    if (!assessment) {
+
+      return res.status(400).json({
+        success: false,
+        message: "Assessment data is required"
+      });
+
+    }
+
+    const newAssessment =
+      new OfflineAssessment({
+
+        patientId,
+
+        symptoms:
+          assessment.symptoms || [],
+
+        severity:
+          assessment.severity || 0,
+
+        predictions:
+          assessment.predictions || [],
+
+        risk:
+          assessment.risk || {},
+
+        createdAt:
+          assessment.createdAt
+            ? new Date(assessment.createdAt)
+            : new Date(),
+
+        syncedAt: new Date()
+
+      });
+
+    await newAssessment.save();
+
+    console.log(
+      "✅ Offline assessment synced:",
+      patientId
+    );
+
+    res.status(201).json({
+
+      success: true,
+
+      message:
+        "Offline assessment synchronized successfully",
+
+      assessmentId:
+        newAssessment._id
+
+    });
+
+  } catch (error) {
+
+    console.error(
+      "❌ Offline Sync Error:",
+      error
+    );
+
+    res.status(500).json({
+
+      success: false,
+
+      message:
+        "Failed to synchronize assessment",
+
+      error: error.message
 
     });
 
