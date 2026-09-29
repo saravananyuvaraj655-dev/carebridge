@@ -16,7 +16,7 @@ import {
 import PsychologyIcon from "@mui/icons-material/Psychology";
 import LocalHospitalIcon from "@mui/icons-material/LocalHospital";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
-
+import EmergencyEscalation from "../components/EmergencyEscalation";
 export default function RiskAssessment() {
 
   const router = useRouter();
@@ -46,6 +46,78 @@ export default function RiskAssessment() {
     setLoading(false);
 
   }, []);
+ 
+  useEffect(() => {
+
+  const saveEmergencyAssessment =
+    async () => {
+
+      if (
+        !risk ||
+        risk.riskScore < 60
+      ) {
+
+        return;
+
+      }
+
+      try {
+
+        const patientId =
+          localStorage.getItem(
+            "patientId"
+          ) || "PATIENT_OFFLINE";
+
+        const symptoms =
+          JSON.parse(
+            localStorage.getItem(
+              "selectedSymptoms"
+            ) || "[]"
+          );
+
+        await fetch(
+          "http://localhost:5000/api/emergency-escalation",
+          {
+
+            method: "POST",
+
+            headers: {
+              "Content-Type":
+                "application/json"
+            },
+
+            body: JSON.stringify({
+
+              patientId,
+
+              riskScore:
+                risk.riskScore,
+
+              riskLevel:
+                risk.riskLevel,
+
+              symptoms
+
+            })
+
+          }
+        );
+
+      }
+      catch (error) {
+
+        console.error(
+          "Emergency escalation save failed:",
+          error
+        );
+
+      }
+
+    };
+
+  saveEmergencyAssessment();
+
+}, [risk]);
 
   const calculateRisk = async () => {
 
@@ -512,7 +584,15 @@ export default function RiskAssessment() {
               </Typography>
 
             </Paper>
-
+    <EmergencyEscalation
+              riskScore={assessment.riskScore}
+              riskLevel={assessment.risk}
+              patientId={
+                localStorage.getItem("patientId") ||
+                "PATIENT_OFFLINE"
+              }
+              symptoms={symptoms}
+            />
             {/* RECOMMENDATIONS */}
 
             <Box

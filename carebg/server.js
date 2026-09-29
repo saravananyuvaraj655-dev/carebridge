@@ -929,6 +929,184 @@ app.get("/doctor/dashboard/stats", async (req, res) => {
 // UPDATE APPOINTMENT STATUS
 // =====================================================
 
+
+// =====================================================
+// EMERGENCY ESCALATION
+// =====================================================
+
+const emergencyEscalationSchema = new mongoose.Schema({
+
+  patientId: {
+    type: String,
+    required: true
+  },
+
+  riskScore: {
+    type: Number,
+    required: true
+  },
+
+  riskLevel: {
+    type: String,
+    required: true
+  },
+
+  symptoms: {
+    type: [String],
+    default: []
+  },
+
+  recommendedAction: {
+    type: String,
+    required: true
+  },
+
+  createdAt: {
+    type: Date,
+    default: Date.now
+  }
+
+});
+
+const EmergencyEscalation =
+  mongoose.model(
+    "EmergencyEscalation",
+    emergencyEscalationSchema
+  );
+
+
+// =====================================================
+// CREATE EMERGENCY ESCALATION
+// =====================================================
+
+app.post(
+  "/api/emergency-escalation",
+  async (req, res) => {
+
+    try {
+
+      const {
+        patientId,
+        riskScore,
+        riskLevel,
+        symptoms
+      } = req.body;
+
+      if (!patientId) {
+
+        return res.status(400).json({
+          success: false,
+          message: "Patient ID is required"
+        });
+
+      }
+
+      if (
+        riskScore === undefined ||
+        riskScore === null
+      ) {
+
+        return res.status(400).json({
+          success: false,
+          message: "Risk score is required"
+        });
+
+      }
+
+      let recommendedAction =
+        "Continue normal healthcare follow-up.";
+
+      if (riskScore >= 80) {
+
+        recommendedAction =
+          "Potentially serious screening result. Seek immediate medical attention.";
+
+      }
+      else if (riskScore >= 60) {
+
+        recommendedAction =
+          "Prompt medical evaluation is recommended.";
+
+      }
+      else if (riskScore >= 40) {
+
+        recommendedAction =
+          "Schedule a medical consultation and continue monitoring.";
+
+      }
+
+      const escalation =
+        new EmergencyEscalation({
+
+          patientId,
+
+          riskScore,
+
+          riskLevel:
+            riskLevel ||
+            "Unknown",
+
+          symptoms:
+            symptoms || [],
+
+          recommendedAction
+
+        });
+
+      await escalation.save();
+
+      console.log(
+        "🚨 Emergency assessment recorded:",
+        patientId
+      );
+
+      res.status(201).json({
+
+        success: true,
+
+        message:
+          "Emergency assessment recorded",
+
+        escalation: {
+
+          id: escalation._id,
+
+          riskScore:
+            escalation.riskScore,
+
+          riskLevel:
+            escalation.riskLevel,
+
+          recommendedAction:
+            escalation.recommendedAction
+
+        }
+
+      });
+
+    }
+    catch (error) {
+
+      console.error(
+        "Emergency Escalation Error:",
+        error
+      );
+
+      res.status(500).json({
+
+        success: false,
+
+        message:
+          error.message
+
+      });
+
+    }
+
+  }
+);
+
+
 app.put(
   "/appointment/:appointmentId/status",
   async (req, res) => {
