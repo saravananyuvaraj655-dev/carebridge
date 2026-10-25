@@ -114,6 +114,24 @@ const Symptom = mongoose.model(
   symptomSchema
 );
 
+const healthAssessmentSchema = new mongoose.Schema(
+  {
+    patientId: { type: String,    required: true,     index: true,},
+    symptoms: { type: [String], default: [],},
+    predictedDisease: {   type: String,   default: "Not available",},
+    riskScore: {  type: Number,   required: true,   min: 0,   max: 100,},
+    riskLevel: { type: String,  required: true,},
+    recommendations: { type: [String],    default: [], },
+    assessmentSource: {    type: String,    enum: ["online", "offline"], default: "online",},
+  },
+  {
+    timestamps: true,
+  }
+);
+const HealthAssessment = mongoose.model(
+  "HealthAssessment",
+  healthAssessmentSchema
+);
 // =====================================================
 // OFFLINE ASSESSMENT SCHEMA
 // =====================================================
@@ -195,7 +213,6 @@ const Doctor = mongoose.model("Doctor", doctorSchema);
 // =====================================================
 // RISK ASSESSMENT SCHEMA
 // =====================================================
-
 const riskAssessmentSchema = new mongoose.Schema({
   patientId: String,
   patientName: String,
@@ -215,7 +232,6 @@ const RiskAssessment = mongoose.model(
   "RiskAssessment",
   riskAssessmentSchema
 );
-
 
 // =====================================================
 // PREDICTION SCHEMA
@@ -2101,209 +2117,215 @@ app.post("/appointments", async (req, res) => {
   }
 
 });
-app.post( "/riskAssessment",  async (req, res) => {
-    try {
-      const {
-        severity,} = req.body;
-      const lastLogin =  await LoginLog  .findOne()  .sort({ _id: -1 });
-      if (!lastLogin) {
-        return res.status(404).json({
-          success: false,
-          message: "No Login Found",
-        });
-      }
-      const patient =
-        await Patient.findOne({
-          patientId:
-            lastLogin.PatientId,
-        });
 
-      if (!patient) {
-
-        return res.status(404).json({
-
-          success: false,
-          message: "Patient Not Found",
-
-        });
-
-      }
-
-      const prediction =
-        await Prediction.findOne({
-
-          patientId:
-            patient.patientId,
-
-        }).sort({
-          createdAt: -1,
-        });
-
-      if (!prediction) {
-
-        return res.status(404).json({
-
-          success: false,
-          message: "Prediction not found",
-
-        });
-
-      }
-
-      const disease =
-        prediction
-          .predictions[0]
-          .disease;
-
-      const confidence =
-        prediction
-          .predictions[0]
-          .confidence;
-
-      let risk = "Low";
-
-      let riskScore = 30;
-
-      let recommendation = [];
-
-
-      // HIGH RISK
-
-      if (
-
-        highRiskDiseases
-          .includes(disease) ||
-
-        confidence >= 80 ||
-
-        severity >= 8
-
-      ) {
-
-        risk = "High";
-
-        riskScore = 90;
-
-        recommendation = [
-
-          "Visit a doctor immediately",
-
-          "Book an appointment today",
-
-          "Stay hydrated",
-
-          "Monitor your symptoms regularly",
-
-        ];
-
-      }
-
-
-      // MEDIUM RISK
-
-      else if (
-
-        mediumRiskDiseases
-          .includes(disease) ||
-
-        confidence >= 50 ||
-
-        severity >= 5
-
-      ) {
-
-        risk = "Medium";
-
-        riskScore = 65;
-
-        recommendation = [
-
-          "Consult a doctor within 24 hours",
-
-          "Take adequate rest",
-
-          "Drink sufficient water",
-
-          "Follow prescribed medication",
-
-        ];
-
-      }
-
-
-      // LOW RISK
-
-      else {
-
-        risk = "Low";
-
-        riskScore = 30;
-
-        recommendation = [
-
-          "Take rest",
-
-          "Drink plenty of fluids",
-
-          "Monitor symptoms",
-
-          "Consult a doctor if symptoms worsen",
-
-        ];
-
-      }
-
-
-      const assessment =
-        new RiskAssessment({
-
-          patientId:
-            patient.patientId,
-
-          patientName:
-            patient.name,
-
-          disease,
-
-          confidence,
-
-          severity,
-
-          risk,
-
-          riskScore,
-
-          recommendation,
-
-        });
-
-
-      await assessment.save();
-
-
-      res.json({
-
-        success: true,
-
-        assessment,
-
-      });
-
-    }
-
-    catch (err) {
-
-      res.status(500).json({
-
+// Save a patient's health assessment
+app.post("/api/health-assessments", async (req, res) => {
+  try {
+    const {
+      patientId,
+      symptoms,
+      predictedDisease,
+      riskScore,
+      riskLevel,
+      recommendations,
+      assessmentSource,
+    } = req.body;
+
+    if (!patientId) {
+      return res.status(400).json({
         success: false,
-        message: err.message,
-
+        message: "Patient ID is required",
       });
-
     }
 
+    if (
+      typeof riskScore !== "number" ||
+      !Number.isFinite(riskScore) ||
+      riskScore < 0 ||
+      riskScore > 100
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Risk score must be a number between 0 and 100",
+      });
+    }
+
+    if (
+      !riskLevel ||
+      !Array.isArray(symptoms || []) ||
+      !Array.isArray(recommendations || [])
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid assessment data",
+      });
+    }
+
+    const assessment = await HealthAssessment.create({
+      patientId,
+      symptoms: symptoms || [],
+      predictedDisease: predictedDisease || "Not available",
+      riskScore,
+      riskLevel,
+      recommendations: recommendations || [],
+      assessmentSource:
+        assessmentSource === "offline" ? "offline" : "online",
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: "Health assessment saved successfully",
+      assessment,
+    });
+  } catch (error) {
+    console.error("Save health assessment error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to save health assessment",
+    });
   }
-);
+});
+
+app.post("/riskAssessment", async (req, res) => {
+  try {
+    const { severity } = req.body;
+    const patientId = await LoginLog.findOne().sort({ _id: -1 });
+    console.log("Patient ID for risk assessment:", patientId);
+    if (!patientId) {
+      return res.status(400).json({
+        success: false,
+        message: "Patient ID is required"
+      });
+    }
+
+    const patient = await Patient.findOne({ patientId: patientId.PatientId });
+
+    if (!patient) {
+      return res.status(404).json({
+        success: false,
+        message: "Patient not found"
+      });
+    }
+
+    const prediction = await Prediction.findOne({ patientId })
+      .sort({ createdAt: -1 });
+
+    let disease = "Not available";
+    let confidence = 0;
+
+    if (prediction && prediction.predictions?.length > 0) {
+      disease = prediction.predictions[0].disease || "Not available";
+      confidence = Number(prediction.predictions[0].confidence) || 0;
+    }
+
+    let severityScore = 0;
+
+    if (typeof severity === "number") {
+      severityScore = Math.max(0, Math.min(10, severity));
+    } else {
+      const severityMap = {
+        low: 2,
+        mild: 2,
+        moderate: 5,
+        medium: 5,
+        high: 8,
+        severe: 9
+      };
+
+      severityScore =
+        severityMap[String(severity || "").toLowerCase()] || 0;
+    }
+
+    let risk = "Low";
+    let riskScore = 30;
+    let recommendation = [
+      "Take adequate rest",
+      "Drink sufficient water",
+      "Monitor your symptoms"
+    ];
+
+    if (
+      (Array.isArray(highRiskDiseases) &&
+        highRiskDiseases.includes(disease)) ||
+      confidence >= 80 ||
+      severityScore >= 8
+    ) {
+      risk = "High";
+      riskScore = 90;
+      recommendation = [
+        "Seek prompt medical evaluation",
+        "Monitor your symptoms",
+        "Seek emergency care for severe symptoms"
+      ];
+    } else if (
+      (Array.isArray(mediumRiskDiseases) &&
+        mediumRiskDiseases.includes(disease)) ||
+      confidence >= 50 ||
+      severityScore >= 5
+    ) {
+      risk = "Medium";
+      riskScore = 65;
+      recommendation = [
+        "Consider consulting a doctor",
+        "Get adequate rest",
+        "Monitor your symptoms"
+      ];
+    }
+
+    const assessment = new RiskAssessment({
+      patientId: patient.patientId,
+      patientName: patient.name || "Not available",
+      disease,
+      confidence,
+      severity: severityScore,
+      risk,
+      riskScore,
+      recommendation
+    });
+
+    await assessment.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Risk assessment completed",
+      assessment
+    });
+
+  } catch (err) {
+    console.error("Risk Assessment Error:", err);
+
+    return res.status(500).json({
+      success: false,
+      message: "Risk assessment failed",
+      error: err.message
+    });
+  }
+});
+// Retrieve a patient's assessment history
+app.get("/api/health-assessments/:patientId", async (req, res) => {
+  try {
+    const { patientId } = req.params;
+
+    const assessments = await HealthAssessment.find({ patientId })
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+
+    return res.status(200).json({
+      success: true,
+      count: assessments.length,
+      assessments,
+    });
+  } catch (error) {
+    console.error("Get health assessment history error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to retrieve assessment history",
+    });
+  }
+});
 
 
 // =====================================================
@@ -3614,13 +3636,10 @@ app.put(
 
 const PORT = 5000;
 
-app.listen(
+app.listen( 
   PORT,
   () => {
-
     console.log(
       `✅ Server running on http://localhost:${PORT}`
     );
-
-  }
-);
+  })

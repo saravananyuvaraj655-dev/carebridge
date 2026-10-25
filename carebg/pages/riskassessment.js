@@ -1,714 +1,430 @@
+
 import { useEffect, useState } from "react";
-import { useRouter } from "next/router";
 import axios from "axios";
-
-import {
-  Box,
-  Paper,
-  Typography,
-  Button,
-  LinearProgress,
-  Chip,
-  CircularProgress,
-  Divider,
-} from "@mui/material";
-
-import PsychologyIcon from "@mui/icons-material/Psychology";
-import LocalHospitalIcon from "@mui/icons-material/LocalHospital";
-import WarningAmberIcon from "@mui/icons-material/WarningAmber";
+import { useRouter } from "next/router";
 import EmergencyEscalation from "../components/EmergencyEscalation";
-export default function RiskAssessment() {
 
+const API_URL = "http://localhost:5000";
+
+export default function RiskAssessment() {
   const router = useRouter();
 
-  const [loading, setLoading] = useState(true);
-  const [assessment, setAssessment] = useState(null);
-  const [severity, setSeverity] = useState(5);
-
+  const [patientId, setPatientId] = useState("");
   const [prediction, setPrediction] = useState(null);
   const [symptoms, setSymptoms] = useState([]);
+  const [severity, setSeverity] = useState("moderate");
+  const [assessment, setAssessment] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [saveMessage, setSaveMessage] = useState("");
 
   useEffect(() => {
+    try {
+      const storedPrediction = localStorage.getItem("prediction");
+      const storedSymptoms = localStorage.getItem("selectedSymptoms");
+      const storedSeverity = localStorage.getItem("severity");
+      const storedPatientId =
+        localStorage.getItem("patientId") ||
+        localStorage.getItem("userId");
 
-    const storedPrediction =
-      JSON.parse(localStorage.getItem("prediction")) || [];
+      if (storedPrediction) {
+        setPrediction(JSON.parse(storedPrediction));
+      }
 
-    const storedSymptoms =
-      JSON.parse(localStorage.getItem("selectedSymptoms")) || [];
+      if (storedSymptoms) {
+        const parsedSymptoms = JSON.parse(storedSymptoms);
 
-    const storedSeverity =
-      Number(localStorage.getItem("severity")) || 5;
+        setSymptoms(
+          Array.isArray(parsedSymptoms) ? parsedSymptoms : []
+        );
+      }
 
-    setPrediction(storedPrediction[0] || null);
-    setSymptoms(storedSymptoms);
-    setSeverity(storedSeverity);
+      if (storedSeverity) {
+        setSeverity(storedSeverity);
+      }
 
-    setLoading(false);
-
+      if (storedPatientId) {
+        setPatientId(storedPatientId);
+      }
+    } catch (err) {
+      console.error("Unable to read saved assessment data:", err);
+      setError("Unable to load saved patient information.");
+    }
   }, []);
- 
-  useEffect(() => {
-
-  const saveEmergencyAssessment =
-    async () => {
-
-      if (
-        !risk ||
-        risk.riskScore < 60
-      ) {
-
-        return;
-
-      }
-
-      try {
-
-        const patientId =
-          localStorage.getItem(
-            "patientId"
-          ) || "PATIENT_OFFLINE";
-
-        const symptoms =
-          JSON.parse(
-            localStorage.getItem(
-              "selectedSymptoms"
-            ) || "[]"
-          );
-
-        await fetch(
-          "http://localhost:5000/api/emergency-escalation",
-          {
-
-            method: "POST",
-
-            headers: {
-              "Content-Type":
-                "application/json"
-            },
-
-            body: JSON.stringify({
-
-              patientId,
-
-              riskScore:
-                risk.riskScore,
-
-              riskLevel:
-                risk.riskLevel,
-
-              symptoms
-
-            })
-
-          }
-        );
-
-      }
-      catch (error) {
-
-        console.error(
-          "Emergency escalation save failed:",
-          error
-        );
-
-      }
-
-    };
-
-  saveEmergencyAssessment();
-
-}, [risk]);
 
   const calculateRisk = async () => {
+    setLoading(true);
+    setError("");
+    setSaveMessage("");
+    setAssessment(null);
 
     try {
-
-      setLoading(true);
-
+      // Step 1: Calculate the risk using the backend.
       const response = await axios.post(
-        "http://localhost:5000/riskAssessment",
-        {
-          severity: Number(severity),
-        }
-      );
-
-      console.log("Risk Assessment:", response.data);
-
-      setAssessment(response.data.assessment);
-
-      setLoading(false);
-
-    } catch (error) {
-
-      console.log(
-        "Risk Assessment Error:",
-        error.response?.data || error.message
-      );
-
-      setLoading(false);
-
-    }
-
-  };
-
-  const getRiskColor = (risk) => {
-
-    if (risk === "High") return "error";
-
-    if (risk === "Medium") return "warning";
-
-    return "success";
-
-  };
-
-  const getRiskMessage = (risk) => {
-
-    if (risk === "High") {
-
-      return "⚠️ High-risk condition detected. Medical consultation is strongly recommended.";
-
-    }
-
-    if (risk === "Medium") {
-
-      return "⚠️ Moderate risk detected. Consider consulting a healthcare professional.";
-
-    }
-
-    return "✓ No immediate medical emergency detected. Continue monitoring your symptoms.";
-
-  };
-
-  if (loading) {
-
-    return (
-
-      <Box
-        sx={{
-          minHeight: "100vh",
-          display: "flex",
-          justifyContent: "center",
-          alignItems: "center",
-          bgcolor: "#F5F8FC",
-        }}
-      >
-
-        <Paper
-          sx={{
-            p: 6,
-            borderRadius: 5,
-            textAlign: "center",
-            width: 430,
-          }}
-        >
-
-          <PsychologyIcon
-            sx={{
-              fontSize: 65,
-              color: "#1976d2",
-            }}
-          />
-
-          <Typography
-            variant="h5"
-            fontWeight="bold"
-            mt={2}
-          >
-            AI Risk Assessment
-          </Typography>
-
-          <Typography
-            color="text.secondary"
-            mt={2}
-          >
-            Analyzing your health information...
-          </Typography>
-
-          <CircularProgress
-            sx={{ mt: 4 }}
-          />
-
-        </Paper>
-
-      </Box>
-
-    );
-
+  `${API_URL}/riskAssessment`,
+  {
+   
+    symptoms,
+    severity,
+    prediction,
   }
+);
 
-  return (
+if (response.data?.success) {
+  const result = response.data.assessment;
 
-    <Box
-      sx={{
-        minHeight: "100vh",
-        bgcolor: "#F5F8FC",
-        p: { xs: 2, md: 5 },
-      }}
-    >
+  setAssessment(result);
 
-      <Paper
-        sx={{
-          maxWidth: 1200,
-          mx: "auto",
-          p: { xs: 3, md: 5 },
-          borderRadius: 5,
-          boxShadow: 3,
-        }}
-      >
-
-        {/* HEADER */}
-
-        <Box
-          display="flex"
-          justifyContent="space-between"
-          alignItems="center"
-          flexWrap="wrap"
-          gap={2}
-        >
-
-          <Box>
-
-            <Typography
-              variant="h4"
-              fontWeight="bold"
-              color="primary"
-            >
-              🧠 AI Risk Assessment
-            </Typography>
-
-            <Typography
-              color="text.secondary"
-              mt={1}
-            >
-              CareBridge AI evaluates your symptoms and predicted
-              disease to determine your health risk level.
-            </Typography>
-
-          </Box>
-
-          {assessment && (
-
-            <Chip
-              label={`${assessment.risk} Risk`}
-              color={getRiskColor(assessment.risk)}
-              sx={{
-                fontWeight: "bold",
-                fontSize: 16,
-                px: 2,
-                py: 2.5,
-              }}
-            />
-
-          )}
-
-        </Box>
-
-        <Divider sx={{ my: 4 }} />
-
-        {/* TWO COLUMN AREA */}
-
-        <Box
-          sx={{
-            display: "grid",
-            gridTemplateColumns: {
-              xs: "1fr",
-              md: "1fr 1fr",
-            },
-            gap: 3,
-          }}
-        >
-
-          {/* LEFT */}
-
-          <Paper
-            variant="outlined"
-            sx={{
-              p: 3,
-              borderRadius: 4,
-            }}
-          >
-
-            <Typography
-              variant="h6"
-              fontWeight="bold"
-              mb={2}
-            >
-              🥇 Predicted Disease
-            </Typography>
-
-            <Typography
-              variant="h4"
-              color="primary"
-              fontWeight="bold"
-            >
-              {prediction?.disease || "Not available"}
-            </Typography>
-
-            <Typography
-              color="text.secondary"
-              mt={1}
-            >
-              Prediction Confidence
-            </Typography>
-
-            {prediction && (
-
-              <>
-
-                <Chip
-                  label={`${prediction.confidence}%`}
-                  color={
-                    prediction.confidence >= 50
-                      ? "warning"
-                      : "error"
-                  }
-                  sx={{
-                    mt: 1,
-                    fontWeight: "bold",
-                  }}
-                />
-
-                <LinearProgress
-                  variant="determinate"
-                  value={Number(prediction.confidence)}
-                  sx={{
-                    mt: 2,
-                    height: 10,
-                    borderRadius: 5,
-                  }}
-                />
-
-              </>
-
-            )}
-
-          </Paper>
-
-          {/* RIGHT */}
-
-          <Paper
-            variant="outlined"
-            sx={{
-              p: 3,
-              borderRadius: 4,
-            }}
-          >
-
-            <Typography
-              variant="h6"
-              fontWeight="bold"
-              mb={2}
-            >
-              🩺 Symptoms Entered
-            </Typography>
-
-            <Box
-              sx={{
-                display: "flex",
-                flexWrap: "wrap",
-                gap: 1,
-              }}
-            >
-
-              {symptoms.length > 0 ? (
-
-                symptoms.map((symptom, index) => (
-
-                  <Chip
-                    key={index}
-                    label={symptom.replace(/_/g, " ")}
-                    variant="outlined"
-                    color="primary"
-                  />
-
-                ))
-
-              ) : (
-
-                <Typography color="text.secondary">
-                  No symptoms available.
-                </Typography>
-
-              )}
-
-            </Box>
-
-          </Paper>
-
-        </Box>
-
-        {/* SEVERITY */}
-
-        <Paper
-          variant="outlined"
-          sx={{
-            mt: 3,
-            p: 3,
-            borderRadius: 4,
-          }}
-        >
-
-          <Typography
-            variant="h6"
-            fontWeight="bold"
-          >
-            ⚠️ Symptom Severity
-          </Typography>
-
-          <Typography
-            color="text.secondary"
-            mt={1}
-          >
-            Severity level: <b>{severity} / 10</b>
-          </Typography>
-
-          <LinearProgress
-            variant="determinate"
-            value={severity * 10}
-            color={
-              severity >= 8
-                ? "error"
-                : severity >= 5
-                ? "warning"
-                : "success"
-            }
-            sx={{
-              mt: 2,
-              height: 12,
-              borderRadius: 6,
-            }}
-          />
-
-          <Typography
-            mt={2}
-            color="text.secondary"
-          >
-            1 = Very Mild &nbsp;&nbsp; 10 = Very Severe
-          </Typography>
-
-        </Paper>
-
-        {/* CALCULATE BUTTON */}
-
-        {!assessment && (
-
-          <Box
-            display="flex"
-            justifyContent="center"
-            mt={4}
-          >
-
-            <Button
-              variant="contained"
-              size="large"
-              onClick={calculateRisk}
-              startIcon={<PsychologyIcon />}
-              sx={{
-                px: 6,
-                py: 1.5,
-                borderRadius: 3,
-                fontWeight: "bold",
-                fontSize: 16,
-              }}
-            >
-              Calculate AI Risk
-            </Button>
-
-          </Box>
-
-        )}
-
-        {/* RESULT */}
-
-        {assessment && (
-
-          <>
-
-            <Paper
-              sx={{
-                mt: 4,
-                p: 4,
-                borderRadius: 4,
-                bgcolor:
-                  assessment.risk === "High"
-                    ? "#FFF1F1"
-                    : assessment.risk === "Medium"
-                    ? "#FFF8E1"
-                    : "#EDF7ED",
-              }}
-            >
-
-              <Box
-                display="flex"
-                alignItems="center"
-                gap={2}
-              >
-
-                <WarningAmberIcon
-                  color={getRiskColor(assessment.risk)}
-                  sx={{ fontSize: 35 }}
-                />
-
-                <Typography
-                  variant="h5"
-                  fontWeight="bold"
-                >
-                  AI Risk Level: {assessment.risk}
-                </Typography>
-
-              </Box>
-
-              <Typography
-                variant="h6"
-                mt={3}
-              >
-                Risk Score: {assessment.riskScore} / 100
-              </Typography>
-
-              <LinearProgress
-                variant="determinate"
-                value={assessment.riskScore}
-                color={getRiskColor(assessment.risk)}
-                sx={{
-                  mt: 2,
-                  height: 12,
-                  borderRadius: 6,
-                }}
-              />
-
-              <Typography
-                mt={3}
-                fontSize={16}
-              >
-                {getRiskMessage(assessment.risk)}
-              </Typography>
-
-            </Paper>
-    <EmergencyEscalation
-              riskScore={assessment.riskScore}
-              riskLevel={assessment.risk}
-              patientId={
-                localStorage.getItem("patientId") ||
-                "PATIENT_OFFLINE"
-              }
-              symptoms={symptoms}
-            />
-            {/* RECOMMENDATIONS */}
-
-            <Box
-              sx={{
-                display: "grid",
-                gridTemplateColumns: {
-                  xs: "1fr",
-                  md: "1fr 1fr",
-                },
-                gap: 3,
-                mt: 3,
-              }}
-            >
-
-              <Paper
-                variant="outlined"
-                sx={{
-                  p: 3,
-                  borderRadius: 4,
-                }}
-              >
-
-                <Typography
-                  variant="h6"
-                  fontWeight="bold"
-                  mb={2}
-                >
-                  📋 Recommendations
-                </Typography>
-
-                {assessment.recommendation?.map(
-                  (item, index) => (
-
-                    <Box
-                      key={index}
-                      display="flex"
-                      gap={1}
-                      mb={1.5}
-                    >
-
-                      <Typography color="success.main">
-                        ✓
-                      </Typography>
-
-                      <Typography>
-                        {item}
-                      </Typography>
-
-                    </Box>
-
-                  )
-                )}
-
-              </Paper>
-
-              <Paper
-                variant="outlined"
-                sx={{
-                  p: 3,
-                  borderRadius: 4,
-                }}
-              >
-
-                <Typography
-                  variant="h6"
-                  fontWeight="bold"
-                  mb={2}
-                >
-                  👨‍⚕️ Next Step
-                </Typography>
-
-                <Typography
-                  color="text.secondary"
-                  mb={3}
-                >
-                  Based on your AI risk assessment, you can
-                  proceed with a medical consultation.
-                </Typography>
-
-                <Button
-                  variant="contained"
-                  fullWidth
-                  startIcon={<LocalHospitalIcon />}
-                  onClick={() =>
-                    router.push("/appointments")
-                  }
-                  sx={{
-                    py: 1.4,
-                    borderRadius: 2,
-                    fontWeight: "bold",
-                  }}
-                >
-                  Book Appointment
-                </Button>
-
-              </Paper>
-
-            </Box>
-
-          </>
-
-        )}
-
-        <Typography
-          textAlign="center"
-          color="text.secondary"
-          fontSize={13}
-          mt={4}
-        >
-          AI-generated preliminary screening only.
-          This information is not a medical diagnosis.
-        </Typography>
-
-      </Paper>
-
-    </Box>
-
+  console.log("Risk assessment:", result);
+} else {
+  throw new Error(
+    response.data?.message || "Risk assessment failed."
   );
 }
+
+      if (!response.data?.success || !result) {
+        throw new Error("The server did not return a risk assessment.");
+      }
+
+      setAssessment(result);
+
+      const activePatientId = result.patientId || patientId;
+
+      if (!activePatientId) {
+        setSaveMessage(
+          "Risk calculated, but patient ID is missing. Assessment history was not saved."
+        );
+        return;
+      }
+
+      // Step 2: Save the assessment to MongoDB.
+      try {
+        await axios.post(`${API_URL}/api/health-assessments`, {
+          patientId: activePatientId,
+          symptoms,
+          predictedDisease:
+            prediction?.disease ||
+            result.disease ||
+            "Not available",
+          riskScore: Number(result.riskScore),
+          riskLevel: result.risk || result.severity || "Unknown",
+          recommendations: Array.isArray(result.recommendation)
+            ? result.recommendation
+            : [],
+          assessmentSource: "online",
+        });
+
+        setSaveMessage("Assessment saved to patient history.");
+      } catch (saveError) {
+        console.error(
+          "Failed to save health assessment:",
+          saveError.response?.data || saveError.message
+        );
+
+        setSaveMessage(
+          "Risk calculated, but saving to patient history failed. Check the backend and MongoDB connection."
+        );
+      }
+
+      // Step 3: Request emergency escalation for a high risk score.
+      // This request works only if the backend route exists.
+      if (Number(result.riskScore) >= 60) {
+        try {
+          await axios.post(`${API_URL}/api/emergency-escalation`, {
+            patientId: activePatientId,
+            riskScore: Number(result.riskScore),
+            riskLevel: result.risk || result.severity || "High",
+            symptoms,
+          });
+        } catch (emergencyError) {
+          console.error(
+            "Emergency escalation request failed:",
+            emergencyError.response?.data ||
+              emergencyError.message
+          );
+        }
+      }
+    } catch (err) {
+      console.error(
+        "Risk assessment failed:",
+        err.response?.data || err.message
+      );
+
+      setError(
+        err.response?.data?.message ||
+          err.message ||
+          "Unable to calculate risk. Check that the backend is running."
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const riskScore = Number(assessment?.riskScore ?? 0);
+
+  const riskColor =
+    riskScore >= 80
+      ? "#dc2626"
+      : riskScore >= 60
+      ? "#ea580c"
+      : riskScore >= 40
+      ? "#ca8a04"
+      : "#16a34a";
+
+  return (
+    <main style={styles.page}>
+      <div style={styles.container}>
+        <button
+          type="button"
+          onClick={() => router.back()}
+          style={styles.backButton}
+        >
+          ← Back
+        </button>
+
+        <header style={styles.header}>
+          <h1 style={styles.title}>CareBridge Risk Assessment</h1>
+          <p style={styles.subtitle}>
+            Review symptoms, calculate a risk score, and save the
+            assessment to the patient health history.
+          </p>
+        </header>
+
+        <section style={styles.card}>
+          <h2 style={styles.sectionTitle}>Patient Information</h2>
+
+          <p>
+            <strong>Patient ID:</strong>{" "}
+            {patientId || assessment?.patientId || "Not available"}
+          </p>
+
+          <p>
+            <strong>Predicted Disease:</strong>{" "}
+            {prediction?.disease ||
+              assessment?.disease ||
+              "Not available"}
+          </p>
+
+          <p>
+            <strong>Symptoms:</strong>{" "}
+            {symptoms.length > 0
+              ? symptoms.join(", ")
+              : "No symptoms loaded"}
+          </p>
+
+          <p>
+            <strong>Severity selected:</strong> {severity}
+          </p>
+
+          {!patientId && (
+            <p style={styles.warning}>
+              Patient ID was not found in localStorage. Confirm that your
+              login page stores it as "patientId" or "userId".
+            </p>
+          )}
+
+          <button
+            type="button"
+            onClick={calculateRisk}
+            disabled={loading}
+            style={{
+              ...styles.primaryButton,
+              opacity: loading ? 0.65 : 1,
+            }}
+          >
+            {loading ? "Calculating..." : "Calculate Risk Assessment"}
+          </button>
+
+          {error && (
+            <p role="alert" style={styles.error}>
+              {error}
+            </p>
+          )}
+
+          {saveMessage && (
+            <p role="status" style={styles.message}>
+              {saveMessage}
+            </p>
+          )}
+        </section>
+
+        {assessment && (
+          <section style={styles.resultCard}>
+            <h2 style={styles.sectionTitle}>Assessment Result</h2>
+
+            <div
+              style={{
+                ...styles.scoreCircle,
+                borderColor: riskColor,
+              }}
+            >
+              <span style={{ ...styles.score, color: riskColor }}>
+                {Number.isFinite(riskScore) ? riskScore : 0}
+              </span>
+              <span style={styles.outOf}>/ 100</span>
+            </div>
+
+            <h3 style={{ color: riskColor, textAlign: "center" }}>
+              {assessment.risk || assessment.severity || "Risk level unavailable"}
+            </h3>
+
+            <p>
+              <strong>Predicted Disease:</strong>{" "}
+              {assessment.disease ||
+                prediction?.disease ||
+                "Not available"}
+            </p>
+
+            <p>
+              <strong>Confidence:</strong>{" "}
+              {assessment.confidence != null
+                ? `${assessment.confidence}%`
+                : "Not available"}
+            </p>
+
+            <h3>Recommendations</h3>
+
+            {Array.isArray(assessment.recommendation) &&
+            assessment.recommendation.length > 0 ? (
+              <ul>
+                {assessment.recommendation.map((item, index) => (
+                  <li key={`${index}-${item}`} style={styles.listItem}>
+                    {item}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p>Follow up with a qualified healthcare professional.</p>
+            )}
+
+            <p style={styles.disclaimer}>
+              Important: This is a demonstration risk estimate, not a
+              medically validated diagnosis. It must not replace
+              professional medical evaluation. If symptoms are severe
+              or life-threatening, seek emergency medical care.
+            </p>
+
+            <EmergencyEscalation
+              patientId={patientId || assessment.patientId || ""}
+              riskScore={riskScore}
+              riskLevel={assessment.risk || assessment.severity || ""}
+              symptoms={symptoms}
+            />
+          </section>
+        )}
+      </div>
+    </main>
+  );
+}
+
+const styles = {
+  page: {
+    minHeight: "100vh",
+    background: "#f1f5f9",
+    padding: "30px 16px",
+    fontFamily: "Arial, sans-serif",
+    color: "#1e293b",
+  },
+  container: {
+    maxWidth: "800px",
+    margin: "0 auto",
+  },
+  header: {
+    textAlign: "center",
+    marginBottom: "28px",
+  },
+  title: {
+    color: "#0f766e",
+    fontSize: "30px",
+    marginBottom: "10px",
+  },
+  subtitle: {
+    color: "#64748b",
+    lineHeight: 1.6,
+  },
+  backButton: {
+    border: "none",
+    background: "transparent",
+    color: "#0f766e",
+    cursor: "pointer",
+    fontSize: "16px",
+    marginBottom: "15px",
+  },
+  card: {
+    background: "#ffffff",
+    padding: "25px",
+    borderRadius: "14px",
+    boxShadow: "0 4px 14px rgba(0,0,0,0.06)",
+    marginBottom: "24px",
+  },
+  resultCard: {
+    background: "#ffffff",
+    padding: "25px",
+    borderRadius: "14px",
+    boxShadow: "0 4px 14px rgba(0,0,0,0.06)",
+  },
+  sectionTitle: {
+    color: "#0f766e",
+    marginTop: 0,
+  },
+  primaryButton: {
+    width: "100%",
+    padding: "14px",
+    marginTop: "15px",
+    border: "none",
+    borderRadius: "8px",
+    background: "#0f766e",
+    color: "#ffffff",
+    fontSize: "16px",
+    fontWeight: "bold",
+    cursor: "pointer",
+  },
+  scoreCircle: {
+    width: "150px",
+    height: "150px",
+    margin: "25px auto",
+    border: "8px solid",
+    borderRadius: "50%",
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  score: {
+    fontSize: "42px",
+    fontWeight: "bold",
+  },
+  outOf: {
+    fontSize: "14px",
+    color: "#64748b",
+  },
+  listItem: {
+    marginBottom: "10px",
+    lineHeight: 1.5,
+  },
+  error: {
+    color: "#dc2626",
+    marginTop: "15px",
+  },
+  warning: {
+    background: "#fef3c7",
+    color: "#92400e",
+    padding: "10px",
+    borderRadius: "6px",
+    lineHeight: 1.5,
+  },
+  message: {
+    color: "#0f766e",
+    marginTop: "15px",
+  },
+  disclaimer: {
+    marginTop: "25px",
+    padding: "12px",
+    borderRadius: "8px",
+    background: "#fff7ed",
+    color: "#9a3412",
+    fontSize: "13px",
+    lineHeight: 1.6,
+  },
+};
+

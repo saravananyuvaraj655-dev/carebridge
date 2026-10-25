@@ -24,6 +24,33 @@ precautions:[
 ]
 },
 
+"Acne": {
+  description:
+    "Acne is a common skin condition that can cause pimples, blackheads, and whiteheads.",
+  risk: "Not assessed",
+  specialist: "Dermatologist",
+  precautions: [
+    "Wash your face gently twice daily",
+    "Avoid squeezing or picking pimples",
+    "Use non-comedogenic skincare products",
+    "Consult a dermatologist if symptoms persist or worsen"
+  ]
+},
+
+"Impetigo": {
+  description:
+    "Impetigo is a contagious bacterial skin infection that can cause red sores and yellowish crusts.",
+  risk: "Not assessed",
+  specialist: "Dermatologist",
+  precautions: [
+    "Consult a healthcare professional for appropriate treatment",
+    "Wash your hands frequently",
+    "Avoid scratching or touching affected sores",
+    "Do not share towels, clothing, or personal items"
+  ]
+},
+
+
 "GERD":{
 description:"Gastroesophageal Reflux Disease (GERD) causes stomach acid to flow back into the food pipe.",
 risk:"Medium",
