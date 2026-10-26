@@ -665,35 +665,76 @@ export default function DiseasePrediction() {
 
           {/* APPOINTMENT BUTTON */}
 
-          <Box
-            sx={{
-              display: "flex",
-              justifyContent: "center",
-              mt: 3,
-            }}
-          >
-            <Box
-              component="button"
-              type="button"
-              onClick={() => router.push("/appointments")}
-              sx={{
-                border: "none",
-                bgcolor: "#1976d2",
-                color: "white",
-                px: 5,
-                py: 1.5,
-                borderRadius: 2,
-                fontSize: 15,
-                fontWeight: "bold",
-                cursor: "pointer",
-                "&:hover": {
-                  bgcolor: "#125aa3",
-                },
-              }}
-            >
-              🏥 Book Appointment
-            </Box>
-          </Box>
+          ```jsx
+{/* RISK ASSESSMENT AND APPOINTMENT BUTTONS */}
+
+<Box
+  sx={{
+    display: "flex",
+    justifyContent: "center",
+    flexWrap: "wrap",
+    gap: 2,
+    mt: 3,
+  }}
+>
+  <Box
+    component="button"
+    type="button"
+    onClick={() => {
+      localStorage.setItem(
+        "prediction",
+        JSON.stringify(predictions)
+      );
+
+      localStorage.setItem(
+        "selectedSymptoms",
+        JSON.stringify(symptoms)
+      );
+
+      router.push("/riskassessment");
+    }}
+    sx={{
+      border: "none",
+      bgcolor: "#0f766e",
+      color: "white",
+      px: 4,
+      py: 1.5,
+      borderRadius: 2,
+      fontSize: 15,
+      fontWeight: "bold",
+      cursor: "pointer",
+      "&:hover": {
+        bgcolor: "#115e59",
+      },
+    }}
+  >
+    🛡️ Risk Assessment
+  </Box>
+
+  <Box
+    component="button"
+    type="button"
+    onClick={() => router.push("/appointments")}
+    sx={{
+      border: "none",
+      bgcolor: "#1976d2",
+      color: "white",
+      px: 4,
+      py: 1.5,
+      borderRadius: 2,
+      fontSize: 15,
+      fontWeight: "bold",
+      cursor: "pointer",
+      "&:hover": {
+        bgcolor: "#125aa3",
+      },
+    }}
+  >
+    🏥 Book Appointment
+  </Box>
+</Box>
+```
+
 
           {/* DISCLAIMER */}
 
