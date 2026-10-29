@@ -1223,23 +1223,14 @@ app.get("/lastlogin", async (req, res) => {
     }
 
     res.status(200).json({
-
       success: true,
-
       role: lastLogin.role,
-
       userId: lastLogin.userId,
-
       patientId: lastLogin.PatientId,
-
       doctorId: lastLogin.DoctorId,
-
       name: lastLogin.name,
-
       email: lastLogin.email
-
     });
-
   } catch (error) {
 
     res.status(500).json({

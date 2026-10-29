@@ -65,7 +65,7 @@ export default function DiseasePrediction() {
         }
 
         const disease = validPredictions[0]?.disease;
-
+   console.log(disease);
         if (!disease || typeof disease !== "string") {
           setError("The predicted disease name is unavailable.");
           return;
@@ -683,7 +683,7 @@ export default function DiseasePrediction() {
     onClick={() => {
       localStorage.setItem(
         "prediction",
-        JSON.stringify(predictions)
+        JSON.stringify(predictions[0].disease)
       );
 
       localStorage.setItem(

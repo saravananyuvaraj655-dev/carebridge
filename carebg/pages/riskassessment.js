@@ -5,6 +5,87 @@ import EmergencyEscalation from "../components/EmergencyEscalation";
 
 const API_URL = "http://localhost:5000";
 
+// Extract the disease name from different prediction formats.
+function getDiseaseName(value) {
+  if (!value) return "";
+
+  if (typeof value === "string") {
+    const text = value.trim();
+
+    if (!text) return "";
+
+    try {
+      return getDiseaseName(JSON.parse(text));
+    } catch {
+      return text;
+    }
+  }
+
+  if (Array.isArray(value)) {
+    return getDiseaseName(value[0]);
+  }
+
+  return (
+    value.disease ||
+    value.predictedDisease ||
+    value.predicted_disease ||
+    value.predictedDiseaseName ||
+    value.name ||
+    value.predictions?.[0]?.disease ||
+    value.predictions?.[0]?.predictedDisease ||
+    value.prediction?.disease ||
+    value.result?.disease ||
+    value.result?.predictions?.[0]?.disease ||
+    value.data?.disease ||
+    value.data?.predictions?.[0]?.disease ||
+    ""
+  );
+}
+
+// Extract confidence from the prediction when available.
+function getConfidence(value) {
+  if (!value) return null;
+
+  const item = Array.isArray(value) ? value[0] : value;
+
+  if (!item || typeof item !== "object") {
+    return null;
+  }
+
+  const rawConfidence =
+    item.confidence ??
+    item.probability ??
+    item.predictions?.[0]?.confidence ??
+    item.predictions?.[0]?.probability ??
+    item.prediction?.confidence ??
+    item.result?.confidence ??
+    item.result?.predictions?.[0]?.confidence ??
+    item.data?.confidence;
+
+  if (rawConfidence === undefined || rawConfidence === null) {
+    return null;
+  }
+
+  const number = Number(rawConfidence);
+
+  return Number.isFinite(number) ? number : null;
+}
+
+// Read saved JSON or plain text safely.
+function readStoredValue(key) {
+  if (typeof window === "undefined") return null;
+
+  const value = window.localStorage.getItem(key);
+
+  if (!value) return null;
+
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
+}
+
 export default function RiskAssessment() {
   const router = useRouter();
 
@@ -12,44 +93,62 @@ export default function RiskAssessment() {
   const [prediction, setPrediction] = useState(null);
   const [symptoms, setSymptoms] = useState([]);
   const [severity, setSeverity] = useState("moderate");
+
   const [assessment, setAssessment] = useState(null);
+
   const [loading, setLoading] = useState(false);
   const [pageLoading, setPageLoading] = useState(true);
+
   const [error, setError] = useState("");
   const [saveMessage, setSaveMessage] = useState("");
 
-  // Retrieve patient ID from the Last Login API.
-  // Assessment form data may still be loaded from localStorage.
+  // Load prediction information and patient details.
   useEffect(() => {
-    const loadPageData = async () => {
+    async function loadPageData() {
       try {
-        // Load prediction, symptoms, and severity if available.
-        const storedPrediction = localStorage.getItem("prediction");
-        const storedSymptoms = localStorage.getItem("selectedSymptoms");
-        const storedSeverity = localStorage.getItem("severity");
+        setError("");
+
+        // Load prediction from the previous page.
+        const storedPrediction = readStoredValue("prediction");
+
+        const storedSymptoms =
+          readStoredValue("selectedSymptoms") ??
+          readStoredValue("symptoms");
+
+        const storedSeverity = readStoredValue("severity");
 
         if (storedPrediction) {
-          setPrediction(JSON.parse(storedPrediction));
+          setPrediction(
+            typeof storedPrediction === "string"
+              ? { disease: storedPrediction }
+              : storedPrediction
+          );
         }
 
-        if (storedSymptoms) {
-          const parsedSymptoms = JSON.parse(storedSymptoms);
-
+        if (Array.isArray(storedSymptoms)) {
+          setSymptoms(storedSymptoms);
+        } else if (typeof storedSymptoms === "string") {
           setSymptoms(
-            Array.isArray(parsedSymptoms) ? parsedSymptoms : []
+            storedSymptoms
+              .split(",")
+              .map((item) => item.trim())
+              .filter(Boolean)
           );
         }
 
         if (storedSeverity) {
-          setSeverity(storedSeverity);
+          setSeverity(String(storedSeverity));
         }
 
-        // Get the latest login from your backend.
-        const response = await axios.get(`${API_URL}/lastlogin`);
+        // Get patient ID from the backend's latest-login API.
+        const response = await axios.get(
+          `${API_URL}/lastlogin`
+        );
 
         if (!response.data?.success) {
           throw new Error(
-            response.data?.message || "Unable to retrieve the last login."
+            response.data?.message ||
+              "Unable to retrieve the latest login."
           );
         }
 
@@ -57,7 +156,7 @@ export default function RiskAssessment() {
 
         if (!login.patientId) {
           throw new Error(
-            "Patient ID is missing from the last login response."
+            "Patient ID is missing from the /lastlogin response."
           );
         }
 
@@ -66,32 +165,39 @@ export default function RiskAssessment() {
           String(login.role).toLowerCase() !== "patient"
         ) {
           throw new Error(
-            `The latest login belongs to the role "${login.role}", not a patient.`
+            "The latest login does not belong to a patient."
           );
         }
 
         setPatientId(login.patientId);
       } catch (err) {
         console.error(
-          "Unable to load patient information:",
+          "Risk Assessment page loading error:",
           err.response?.data || err.message
         );
 
         setError(
           err.response?.data?.message ||
             err.message ||
-            "Unable to retrieve patient information."
+            "Unable to load patient information."
         );
       } finally {
         setPageLoading(false);
       }
-    };
+    }
 
     loadPageData();
   }, []);
 
-  // Calculate the risk assessment.
-  const calculateRisk = async () => {
+  // Extract the disease name for display and API requests.
+  const predictedDisease =
+    getDiseaseName(prediction) ||
+    getDiseaseName(assessment);
+
+  const predictionConfidence = getConfidence(prediction);
+
+  // Calculate risk using the backend API.
+  async function calculateRisk() {
     setLoading(true);
     setError("");
     setSaveMessage("");
@@ -100,17 +206,17 @@ export default function RiskAssessment() {
     try {
       if (!patientId) {
         throw new Error(
-          "Patient ID is missing. Check the /lastlogin API."
+          "Patient ID is missing. Check your /lastlogin API."
         );
       }
 
-      if (symptoms.length === 0) {
+      if (!symptoms.length) {
         throw new Error(
-          "No symptoms were selected. Please select your symptoms first."
+          "No symptoms were loaded. Return to the Symptom Checker and try again."
         );
       }
 
-      // STEP 1: Calculate risk.
+      // Send the extracted disease as well as the full prediction.
       const response = await axios.post(
         `${API_URL}/riskAssessment`,
         {
@@ -118,6 +224,8 @@ export default function RiskAssessment() {
           symptoms,
           severity,
           prediction,
+          predictedDisease,
+          disease: predictedDisease,
         }
       );
 
@@ -135,26 +243,36 @@ export default function RiskAssessment() {
 
       setAssessment(result);
 
-      console.log("Risk Assessment Result:", result);
+      const activePatientId =
+        result.patientId || patientId;
 
-      const activePatientId = result.patientId || patientId;
+      const riskScore = Number(result.riskScore);
 
-      // STEP 2: Save assessment to patient health history.
+      // Save the assessment to patient health history.
       try {
+        if (!Number.isFinite(riskScore)) {
+          throw new Error(
+            "The backend returned an invalid risk score."
+          );
+        }
+
         const historyResponse = await axios.post(
           `${API_URL}/api/health-assessments`,
           {
             patientId: activePatientId,
             symptoms,
             predictedDisease:
-  prediction?.disease ||
-  prediction?.predictions?.[0]?.disease ||
-  result.disease ||
-  "Not available",
-            riskScore: Number(result.riskScore),
+              predictedDisease ||
+              getDiseaseName(result) ||
+              "Not available",
+            riskScore,
             riskLevel:
-              result.risk || result.severity || "Unknown",
-            recommendations: Array.isArray(result.recommendation)
+              result.risk ||
+              result.severity ||
+              "Unknown",
+            recommendations: Array.isArray(
+              result.recommendation
+            )
               ? result.recommendation
               : [],
             assessmentSource: "online",
@@ -167,30 +285,34 @@ export default function RiskAssessment() {
           );
         } else {
           setSaveMessage(
-            "Risk calculated, but the server did not confirm saving the history."
+            "Risk calculated, but health-history saving was not confirmed."
           );
         }
       } catch (saveError) {
         console.error(
-          "Health history save error:",
-          saveError.response?.data || saveError.message
+          "Health history saving error:",
+          saveError.response?.data ||
+            saveError.message
         );
 
         setSaveMessage(
-          "Risk calculated, but saving to patient history failed. Check the backend API."
+          "Risk calculated, but saving to patient history failed. Check the health-assessments API."
         );
       }
 
-      // STEP 3: Request emergency escalation for high risk.
-      if (Number(result.riskScore) >= 60) {
+      // Request emergency escalation for high risk.
+      // This endpoint must exist in your backend.
+      if (riskScore >= 60) {
         try {
           await axios.post(
             `${API_URL}/api/emergency-escalation`,
             {
               patientId: activePatientId,
-              riskScore: Number(result.riskScore),
+              riskScore,
               riskLevel:
-                result.risk || result.severity || "High",
+                result.risk ||
+                result.severity ||
+                "High",
               symptoms,
             }
           );
@@ -216,9 +338,11 @@ export default function RiskAssessment() {
     } finally {
       setLoading(false);
     }
-  };
+  }
 
-  const riskScore = Number(assessment?.riskScore ?? 0);
+  const riskScore = Number(
+    assessment?.riskScore ?? 0
+  );
 
   const riskColor =
     riskScore >= 80
@@ -251,6 +375,7 @@ export default function RiskAssessment() {
           </p>
         </header>
 
+        {/* PATIENT INFORMATION */}
         <section style={styles.card}>
           <h2 style={styles.sectionTitle}>
             Patient Information
@@ -267,14 +392,19 @@ export default function RiskAssessment() {
 
               <p>
                 <strong>Predicted Disease:</strong>{" "}
-                {prediction?.disease ||
-                  assessment?.disease ||
-                  "Not available"}
+                {predictedDisease || "Not available"}
               </p>
+
+              {predictionConfidence !== null && (
+                <p>
+                  <strong>Prediction Confidence:</strong>{" "}
+                  {predictionConfidence}%
+                </p>
+              )}
 
               <p>
                 <strong>Symptoms:</strong>{" "}
-                {symptoms.length > 0
+                {symptoms.length
                   ? symptoms.join(", ")
                   : "No symptoms loaded"}
               </p>
@@ -289,14 +419,28 @@ export default function RiskAssessment() {
           {!pageLoading && !patientId && (
             <p style={styles.warning}>
               Patient ID could not be retrieved. Check your
-              /lastlogin API and the latest login record.
+              backend /lastlogin API.
             </p>
           )}
+
+          {!pageLoading &&
+            !predictedDisease && (
+              <p style={styles.warning}>
+                The disease prediction was not received from
+                the previous page. Make sure the AI Disease
+                Prediction page saves the prediction before
+                navigating here.
+              </p>
+            )}
 
           <button
             type="button"
             onClick={calculateRisk}
-            disabled={loading || pageLoading || !patientId}
+            disabled={
+              loading ||
+              pageLoading ||
+              !patientId
+            }
             style={{
               ...styles.primaryButton,
               opacity:
@@ -323,6 +467,7 @@ export default function RiskAssessment() {
           )}
         </section>
 
+        {/* RISK ASSESSMENT RESULT */}
         {assessment && (
           <section style={styles.resultCard}>
             <h2 style={styles.sectionTitle}>
@@ -341,10 +486,14 @@ export default function RiskAssessment() {
                   color: riskColor,
                 }}
               >
-                {Number.isFinite(riskScore) ? riskScore : 0}
+                {Number.isFinite(riskScore)
+                  ? riskScore
+                  : 0}
               </span>
 
-              <span style={styles.outOf}>/ 100</span>
+              <span style={styles.outOf}>
+                / 100
+              </span>
             </div>
 
             <h3
@@ -363,23 +512,25 @@ export default function RiskAssessment() {
               {assessment.patientId || patientId}
             </p>
 
-          <p>
-  <strong>Predicted Disease:</strong>{" "}
-  {prediction?.disease ||
-    prediction?.predictions?.[0]?.disease ||
-    assessment?.disease ||
-    "Not available"}
-</p>
+            <p>
+              <strong>Predicted Disease:</strong>{" "}
+              {predictedDisease || "Not available"}
+            </p>
+
             <p>
               <strong>Confidence:</strong>{" "}
               {assessment.confidence != null
                 ? `${assessment.confidence}%`
+                : predictionConfidence !== null
+                ? `${predictionConfidence}%`
                 : "Not available"}
             </p>
 
             <h3>Recommendations</h3>
 
-            {Array.isArray(assessment.recommendation) &&
+            {Array.isArray(
+              assessment.recommendation
+            ) &&
             assessment.recommendation.length > 0 ? (
               <ul>
                 {assessment.recommendation.map(
@@ -395,8 +546,8 @@ export default function RiskAssessment() {
               </ul>
             ) : (
               <p>
-                Follow up with a qualified healthcare
-                professional.
+                Please consult a qualified healthcare
+                professional for further advice.
               </p>
             )}
 
@@ -409,13 +560,29 @@ export default function RiskAssessment() {
             </p>
 
             <EmergencyEscalation
-              patientId={patientId || assessment.patientId || ""}
+              patientId={
+                patientId ||
+                assessment.patientId ||
+                ""
+              }
               riskScore={riskScore}
               riskLevel={
-                assessment.risk || assessment.severity || ""
+                assessment.risk ||
+                assessment.severity ||
+                ""
               }
               symptoms={symptoms}
             />
+
+            <button
+              type="button"
+              onClick={() =>
+                router.push("/appointments")
+              }
+              style={styles.primaryButton}
+            >
+              Continue to Book Appointment
+            </button>
           </section>
         )}
       </div>
