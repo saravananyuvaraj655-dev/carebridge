@@ -2178,118 +2178,252 @@ app.post("/api/health-assessments", async (req, res) => {
   }
 });
 
+// =====================================================
+// RISK ASSESSMENT API - CONFIDENCE FIX
+// =====================================================
+
 app.post("/riskAssessment", async (req, res) => {
   try {
-    const { severity } = req.body;
-    const patientId = await LoginLog.findOne().sort({ _id: -1 });
-    console.log("Patient ID for risk assessment:", patientId);
-    if (!patientId) {
-      return res.status(400).json({
+    const {
+      patientId,
+      severity,
+      prediction: frontendPrediction,
+      predictedDisease,
+      disease: requestedDisease,
+    } = req.body;
+
+    // 1. Get latest patient login
+    const lastLogin = await LoginLog.findOne().sort({
+      createdAt: -1,
+      _id: -1,
+    });
+
+    if (!lastLogin || !lastLogin.PatientId) {
+      return res.status(404).json({
         success: false,
-        message: "Patient ID is required"
+        message: "No patient login found",
       });
     }
 
-    const patient = await Patient.findOne({ patientId: patientId.PatientId });
+    // 2. Find patient
+    const patient = await Patient.findOne({
+      patientId: patientId || lastLogin.PatientId,
+    });
 
     if (!patient) {
       return res.status(404).json({
         success: false,
-        message: "Patient not found"
+        message: "Patient not found",
       });
     }
 
-    const prediction = await Prediction.findOne({ patientId })
-      .sort({ createdAt: -1 });
+    // 3. Get latest AI prediction
+    const savedPrediction = await Prediction.findOne({
+      patientId: patient.patientId,
+    }).sort({ createdAt: -1 });
 
-    let disease = "Not available";
-    let confidence = 0;
+    // 4. Extract prediction data
+    const getPredictionObject = (value) => {
+      if (!value) return null;
 
-    if (prediction && prediction.predictions?.length > 0) {
-      disease = prediction.predictions[0].disease || "Not available";
-      confidence = Number(prediction.predictions[0].confidence) || 0;
+      if (typeof value === "string") {
+        try {
+          return getPredictionObject(JSON.parse(value));
+        } catch {
+          return { disease: value };
+        }
+      }
+
+      if (Array.isArray(value)) {
+        return getPredictionObject(value[0]);
+      }
+
+      if (typeof value !== "object") return null;
+
+      if (Array.isArray(value.predictions)) {
+        return getPredictionObject(value.predictions[0]);
+      }
+
+      if (value.result) {
+        return getPredictionObject(value.result);
+      }
+
+      if (value.data) {
+        return getPredictionObject(value.data);
+      }
+
+      return value;
+    };
+
+    const currentPrediction =
+      getPredictionObject(frontendPrediction);
+
+    const databasePrediction =
+      getPredictionObject(savedPrediction?.predictions);
+
+    const predictionData =
+      currentPrediction || databasePrediction;
+
+    // 5. Get disease
+    const disease =
+      predictedDisease ||
+      requestedDisease ||
+      predictionData?.disease ||
+      savedPrediction?.predictions?.[0]?.disease;
+
+    if (!disease) {
+      return res.status(400).json({
+        success: false,
+        message: "Disease prediction not found",
+      });
     }
 
-    let severityScore = 0;
+    // 6. Get actual AI confidence
+    const rawConfidence =
+      predictionData?.confidence ??
+      predictionData?.probability ??
+      savedPrediction?.predictions?.[0]?.confidence ??
+      savedPrediction?.predictions?.[0]?.probability ??
+      null;
 
-    if (typeof severity === "number") {
-      severityScore = Math.max(0, Math.min(10, severity));
-    } else {
-      const severityMap = {
-        low: 2,
-        mild: 2,
-        moderate: 5,
-        medium: 5,
-        high: 8,
-        severe: 9
-      };
+    let confidence = null;
 
-      severityScore =
-        severityMap[String(severity || "").toLowerCase()] || 0;
+    if (
+      rawConfidence !== null &&
+      rawConfidence !== undefined &&
+      rawConfidence !== ""
+    ) {
+      const value = Number(rawConfidence);
+
+      if (
+        Number.isFinite(value) &&
+        value >= 0 &&
+        value <= 100
+      ) {
+        confidence =
+          value > 0 && value <= 1
+            ? value * 100
+            : value;
+
+        confidence = Math.round(confidence * 100) / 100;
+      }
     }
+
+    console.log("AI Prediction:", {
+      disease,
+      rawConfidence,
+      confidence,
+    });
+
+    // 7. Convert severity
+    const severityMap = {
+      low: 3,
+      mild: 3,
+      moderate: 5,
+      medium: 5,
+      high: 8,
+      severe: 9,
+    };
+
+    const numericSeverity =
+      Number.isFinite(Number(severity))
+        ? Number(severity)
+        : severityMap[
+            String(severity || "moderate").toLowerCase()
+          ] || 5;
+
+    // 8. Demonstration risk calculation
+    // These rules are not medically validated.
+
+    const highRiskDiseases = [
+      "heart attack",
+      "heart disease",
+      "stroke",
+    ];
+
+    const mediumRiskDiseases = [
+      "bronchial asthma",
+      "asthma",
+      "malaria",
+      "dengue",
+    ];
+
+    const normalizedDisease =
+      String(disease).toLowerCase().trim();
 
     let risk = "Low";
     let riskScore = 30;
+
     let recommendation = [
-      "Take adequate rest",
-      "Drink sufficient water",
-      "Monitor your symptoms"
+      "Monitor your symptoms",
+      "Get adequate rest",
+      "Consult a doctor if symptoms persist or worsen",
     ];
 
     if (
-      (Array.isArray(highRiskDiseases) &&
-        highRiskDiseases.includes(disease)) ||
-      confidence >= 80 ||
-      severityScore >= 8
+      highRiskDiseases.includes(normalizedDisease) ||
+      numericSeverity >= 8
     ) {
       risk = "High";
-      riskScore = 90;
+      riskScore = 85;
+
       recommendation = [
         "Seek prompt medical evaluation",
-        "Monitor your symptoms",
-        "Seek emergency care for severe symptoms"
+        "Monitor your symptoms closely",
+        "Seek emergency care for severe symptoms",
       ];
     } else if (
-      (Array.isArray(mediumRiskDiseases) &&
-        mediumRiskDiseases.includes(disease)) ||
-      confidence >= 50 ||
-      severityScore >= 5
+      mediumRiskDiseases.includes(normalizedDisease) ||
+      numericSeverity >= 5
     ) {
       risk = "Medium";
       riskScore = 65;
+
       recommendation = [
         "Consider consulting a doctor",
         "Get adequate rest",
-        "Monitor your symptoms"
+        "Monitor your symptoms",
       ];
     }
 
+    // 9. Save assessment
     const assessment = new RiskAssessment({
       patientId: patient.patientId,
-      patientName: patient.name || "Not available",
+      patientName: patient.name,
       disease,
       confidence,
-      severity: severityScore,
+      severity: numericSeverity,
       risk,
       riskScore,
-      recommendation
+      recommendation,
     });
 
     await assessment.save();
 
-    return res.status(200).json({
+    // 10. Return result
+    return res.json({
       success: true,
-      message: "Risk assessment completed",
-      assessment
+
+      assessment: {
+        _id: assessment._id,
+        patientId: assessment.patientId,
+        patientName: assessment.patientName,
+        disease: assessment.disease,
+        confidence: assessment.confidence,
+        severity: assessment.severity,
+        risk: assessment.risk,
+        riskScore: assessment.riskScore,
+        recommendation: assessment.recommendation,
+        createdAt: assessment.createdAt,
+      },
     });
 
-  } catch (err) {
-    console.error("Risk Assessment Error:", err);
+  } catch (error) {
+    console.error("Risk Assessment Error:", error);
 
     return res.status(500).json({
       success: false,
-      message: "Risk assessment failed",
-      error: err.message
+      message: error.message,
     });
   }
 });

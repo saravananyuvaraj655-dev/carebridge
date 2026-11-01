@@ -6,95 +6,205 @@ import pandas as pd
 import numpy as np
 
 # ===========================================
-# Flask
+# FLASK CONFIGURATION
 # ===========================================
 
 app = Flask(__name__)
 CORS(app)
 
 # ===========================================
-# Load Files
+# LOAD ML MODEL AND PREPROCESSING FILES
 # ===========================================
 
 model = joblib.load("models/disease_model.joblib")
-
 encoder = joblib.load("models/label_encoder.joblib")
-
 feature_columns = joblib.load("models/feature_columns.joblib")
 
-print("✅ Model Loaded Successfully")
+# Create a case-insensitive symptom lookup
+feature_lookup = {
+    str(column).strip().lower(): column
+    for column in feature_columns
+}
+
+print("===================================")
+print("CareBridge Disease Prediction API")
+print("Model Loaded Successfully")
+print("Number of Symptoms:", len(feature_columns))
+print("===================================")
 
 # ===========================================
-# Home
+# HOME ROUTE
 # ===========================================
 
-@app.route("/")
+@app.route("/", methods=["GET"])
 def home():
+    return jsonify({
+        "success": True,
+        "message": "CareBridge Disease Prediction API Running"
+    })
 
-    return "Disease Prediction API Running"
 
 # ===========================================
-# Predict Disease
+# DISEASE PREDICTION
 # ===========================================
+
 @app.route("/predict", methods=["POST"])
 def predict():
 
     try:
 
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
 
-        symptoms = data["symptoms"]
+        symptoms = data.get("symptoms", [])
 
-        # Create input vector
-        input_vector = np.zeros(len(feature_columns))
+        # Validate symptoms
+        if not isinstance(symptoms, list) or not symptoms:
+            return jsonify({
+                "success": False,
+                "message": "Please provide a non-empty symptoms list."
+            }), 400
 
-        # Convert symptoms to binary vector
+        # ===================================
+        # CREATE INPUT VECTOR
+        # ===================================
+
+        input_vector = np.zeros(
+            len(feature_columns),
+            dtype=np.float32
+        )
+
+        matched_symptoms = []
+        unmatched_symptoms = []
+
         for symptom in symptoms:
 
-            symptom = symptom.strip().lower()
+            if not isinstance(symptom, str):
+                continue
 
-            if symptom in [x.lower() for x in feature_columns]:
+            normalized = symptom.strip().lower()
 
-                index = [x.lower() for x in feature_columns].index(symptom)
+            if normalized in feature_lookup:
+
+                original_column = feature_lookup[normalized]
+
+                index = feature_columns.index(original_column)
 
                 input_vector[index] = 1
 
-        # DataFrame
+                matched_symptoms.append(original_column)
+
+            else:
+
+                unmatched_symptoms.append(symptom)
+
+        # Reject input if no symptom matches the model features
+        if not matched_symptoms:
+
+            return jsonify({
+                "success": False,
+                "message": "None of the supplied symptoms matched the model features.",
+                "unmatchedSymptoms": unmatched_symptoms
+            }), 400
+
+        # ===================================
+        # CREATE DATAFRAME
+        # ===================================
+
         input_df = pd.DataFrame(
             [input_vector],
             columns=feature_columns
         )
 
-        # Predict probabilities
+        # ===================================
+        # PREDICT PROBABILITIES
+        # ===================================
+
+        if not hasattr(model, "predict_proba"):
+
+            return jsonify({
+                "success": False,
+                "message": "The loaded model does not support predict_proba."
+            }), 500
+
         probabilities = model.predict_proba(input_df)[0]
 
-        # Top 3 predictions
-        top3 = np.argsort(probabilities)[::-1][:3]
+        # IMPORTANT:
+        # Probability columns correspond to model.classes_,
+        # not necessarily to simple array indexes.
+
+        model_classes = model.classes_
+
+        # Sort probability indexes in descending order
+        top_indexes = np.argsort(probabilities)[::-1][:3]
 
         predictions = []
 
-        for idx in top3:
+        for probability_index in top_indexes:
 
-            disease = str(encoder.inverse_transform([idx])[0])
+            class_value = model_classes[probability_index]
 
-            confidence = round(float(probabilities[idx]) * 100, 2)
+            # Convert encoded class into disease name
+            try:
+
+                disease = encoder.inverse_transform(
+                    [int(class_value)]
+                )[0]
+
+            except (ValueError, TypeError, IndexError):
+
+                disease = str(class_value)
+
+            confidence = round(
+                float(probabilities[probability_index]) * 100,
+                2
+            )
 
             predictions.append({
-                "disease": disease,
+
+                "disease": str(disease),
+
                 "confidence": confidence
+
             })
 
+        # ===================================
+        # RESPONSE
+        # ===================================
+
+        print("\n========== PREDICTION ==========")
+        print("Input Symptoms:", symptoms)
+        print("Matched Symptoms:", matched_symptoms)
+        print("Top Prediction:", predictions[0])
+        print("Top 3:", predictions)
+        print("================================\n")
+
         return jsonify({
+
             "success": True,
-            "predictions": predictions
+
+            "predictions": predictions,
+
+            "matchedSymptoms": matched_symptoms,
+
+            "unmatchedSymptoms": unmatched_symptoms
+
         })
 
     except Exception as e:
 
+        print("Prediction Error:", str(e))
+
         return jsonify({
+
             "success": False,
+
             "message": str(e)
-        })
+
+        }), 500
+
+
+# ===========================================
+# RUN SERVER
 # ===========================================
 
 if __name__ == "__main__":
