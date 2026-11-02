@@ -300,11 +300,10 @@ export default function RiskAssessment() {
         );
       }
 
-      // Request emergency escalation for high risk.
-      // This endpoint must exist in your backend.
-      if (riskScore >= 60) {
+      // Emergency escalation for High and Critical scores only.
+      if (riskScore >= 70) {
         try {
-          await axios.post(
+          const emergencyResponse = await axios.post(
             `${API_URL}/api/emergency-escalation`,
             {
               patientId: activePatientId,
@@ -312,9 +311,14 @@ export default function RiskAssessment() {
               riskLevel:
                 result.risk ||
                 result.severity ||
-                "High",
+                (riskScore >= 90 ? "Critical" : "High"),
               symptoms,
             }
+          );
+
+          console.log(
+            "Emergency escalation response:",
+            emergencyResponse.data
           );
         } catch (emergencyError) {
           console.error(
@@ -323,6 +327,11 @@ export default function RiskAssessment() {
               emergencyError.message
           );
         }
+      } else {
+        console.log(
+          "Emergency escalation not triggered. Risk score:",
+          riskScore
+        );
       }
     } catch (err) {
       console.error(
@@ -344,10 +353,11 @@ export default function RiskAssessment() {
     assessment?.riskScore ?? 0
   );
 
+  // Risk colours aligned with EmergencyEscalation.js.
   const riskColor =
-    riskScore >= 80
+    riskScore >= 90
       ? "#dc2626"
-      : riskScore >= 60
+      : riskScore >= 70
       ? "#ea580c"
       : riskScore >= 40
       ? "#ca8a04"

@@ -949,46 +949,52 @@ app.get("/doctor/dashboard/stats", async (req, res) => {
 // =====================================================
 // EMERGENCY ESCALATION
 // =====================================================
+// =====================================================
+// EMERGENCY ESCALATION SCHEMA
+// =====================================================
 
-const emergencyEscalationSchema = new mongoose.Schema({
+const emergencyEscalationSchema = new mongoose.Schema(
+  {
+    patientId: {
+      type: String,
+      required: true,
+      index: true,
+    },
 
-  patientId: {
-    type: String,
-    required: true
-  },
+    riskScore: {
+      type: Number,
+      required: true,
+      min: 70,
+      max: 100,
+    },
 
-  riskScore: {
-    type: Number,
-    required: true
-  },
+    riskLevel: {
+      type: String,
+      required: true,
+      enum: ["High", "Critical"],
+    },
 
-  riskLevel: {
-    type: String,
-    required: true
-  },
+    symptoms: {
+      type: [String],
+      default: [],
+    },
 
-  symptoms: {
-    type: [String],
-    default: []
-  },
+    recommendedAction: {
+      type: String,
+      required: true,
+    },
 
-  recommendedAction: {
-    type: String,
-    required: true
-  },
-
-  createdAt: {
-    type: Date,
-    default: Date.now
+    createdAt: {
+      type: Date,
+      default: Date.now,
+    },
   }
+);
 
-});
-
-const EmergencyEscalation =
-  mongoose.model(
-    "EmergencyEscalation",
-    emergencyEscalationSchema
-  );
+const EmergencyEscalation = mongoose.model(
+  "EmergencyEscalation",
+  emergencyEscalationSchema
+);
 
 
 // =====================================================
@@ -998,127 +1004,131 @@ const EmergencyEscalation =
 app.post(
   "/api/emergency-escalation",
   async (req, res) => {
-
     try {
-
       const {
         patientId,
         riskScore,
         riskLevel,
-        symptoms
+        symptoms,
       } = req.body;
 
+      // Validate patient ID
       if (!patientId) {
-
         return res.status(400).json({
           success: false,
-          message: "Patient ID is required"
+          message: "Patient ID is required.",
         });
-
       }
+
+      // Validate risk score
+      const score = Number(riskScore);
 
       if (
-        riskScore === undefined ||
-        riskScore === null
+        !Number.isFinite(score) ||
+        score < 0 ||
+        score > 100
       ) {
-
         return res.status(400).json({
           success: false,
-          message: "Risk score is required"
+          message: "Risk score must be between 0 and 100.",
         });
-
       }
 
-      let recommendedAction =
-        "Continue normal healthcare follow-up.";
-
-      if (riskScore >= 80) {
-
-        recommendedAction =
-          "Potentially serious screening result. Seek immediate medical attention.";
-
-      }
-      else if (riskScore >= 60) {
-
-        recommendedAction =
-          "Prompt medical evaluation is recommended.";
-
-      }
-      else if (riskScore >= 40) {
-
-        recommendedAction =
-          "Schedule a medical consultation and continue monitoring.";
-
-      }
-
-      const escalation =
-        new EmergencyEscalation({
-
-          patientId,
-
-          riskScore,
-
-          riskLevel:
-            riskLevel ||
-            "Unknown",
-
-          symptoms:
-            symptoms || [],
-
-          recommendedAction
-
+      // Only High and Critical scores can be escalated.
+      if (score < 70) {
+        return res.status(400).json({
+          success: false,
+          message: "Emergency escalation is not required for this demonstration risk score.",
         });
+      }
+
+      // Validate symptoms
+      if (
+        symptoms !== undefined &&
+        !Array.isArray(symptoms)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Symptoms must be an array.",
+        });
+      }
+
+      // Verify patient exists
+      const patient = await Patient.findOne({
+        patientId,
+      });
+
+      if (!patient) {
+        return res.status(404).json({
+          success: false,
+          message: "Patient not found.",
+        });
+      }
+
+      // Determine risk category
+      const finalRiskLevel =
+        score >= 90 ? "Critical" : "High";
+
+      // Determine recommended action
+      let recommendedAction;
+
+      if (score >= 90) {
+        recommendedAction =
+          "Critical screening result. Seek immediate emergency medical attention.";
+      } else {
+        recommendedAction =
+          "High-risk screening result. Prompt medical evaluation is recommended.";
+      }
+
+      // Save escalation to MongoDB
+      const escalation = new EmergencyEscalation({
+        patientId,
+        riskScore: score,
+        riskLevel: finalRiskLevel,
+        symptoms: symptoms || [],
+        recommendedAction,
+      });
 
       await escalation.save();
 
       console.log(
-        "🚨 Emergency assessment recorded:",
-        patientId
+        "🚨 Emergency Escalation Saved Successfully"
       );
 
-      res.status(201).json({
-
-        success: true,
-
-        message:
-          "Emergency assessment recorded",
-
-        escalation: {
-
-          id: escalation._id,
-
-          riskScore:
-            escalation.riskScore,
-
-          riskLevel:
-            escalation.riskLevel,
-
-          recommendedAction:
-            escalation.recommendedAction
-
-        }
-
+      console.log({
+        patientId,
+        riskScore: score,
+        riskLevel: finalRiskLevel,
       });
 
-    }
-    catch (error) {
+      return res.status(201).json({
+        success: true,
+        message: "Emergency escalation recorded successfully.",
 
+        escalation: {
+          id: escalation._id,
+          patientId: escalation.patientId,
+          riskScore: escalation.riskScore,
+          riskLevel: escalation.riskLevel,
+          symptoms: escalation.symptoms,
+          recommendedAction:
+            escalation.recommendedAction,
+          createdAt: escalation.createdAt,
+        },
+      });
+
+    } catch (error) {
       console.error(
         "Emergency Escalation Error:",
         error
       );
 
-      res.status(500).json({
-
+      return res.status(500).json({
         success: false,
-
-        message:
-          error.message
-
+        message: "Failed to save emergency escalation.",
+        error: error.message,
       });
-
     }
-
   }
 );
 
