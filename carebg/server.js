@@ -3,7 +3,7 @@ const mongoose = require("mongoose");
 const cors = require("cors");
 const bcrypt = require("bcryptjs");
 const axios = require("axios");
-
+require("dotenv").config();
 const app = express();
 
 const diseaseInfo = require("./diseaseInfo");
@@ -260,37 +260,81 @@ const Prediction = mongoose.model(
   predictionSchema
 );
 
-
-// =====================================================
-// APPOINTMENT SCHEMA
-// =====================================================
-
-const appointmentSchema = new mongoose.Schema({
-    patientId: String,
-    patientName: String,
-    disease: { type: String,default: "General Consultation",},
-    specialist: {  type: String,   default: "General Physician",},
-    hospital: { name: String,  address: String,  latitude: Number,longitude: Number,},
-    doctor: {
-      name: String,
-      specialization: String,
+const appointmentSchema = new mongoose.Schema(
+  {
+    // Patient Information
+    patientId: {
+      type: String,
+      required: true,
     },
-    appointmentDate: String,
-    appointmentTime: String,
 
+    patientName: {
+      type: String,
+      required: true,
+    },
+
+    // Appointment Information
+    disease: {
+      type: String,
+      default: "General Consultation",
+    },
+
+    specialist: {
+      type: String,
+      default: "General Physician",
+    },
+
+    // Hospital Information
+    hospital: {
+      name: String,
+      address: String,
+      latitude: Number,
+      longitude: Number,
+    },
+
+    // Doctor Information
+    doctor: {
+      doctorId: {
+        type: String,
+        required: true,
+      },
+
+      name: {
+        type: String,
+        required: true,
+      },
+
+      specialization: {
+        type: String,
+      },
+    },
+
+    // Schedule Information
+    appointmentDate: {
+      type: String,
+      required: true,
+    },
+
+    appointmentTime: {
+      type: String,
+      required: true,
+    },
+
+    // Patient GPS Location
     patientLocation: {
       latitude: Number,
       longitude: Number,
     },
 
+    // Appointment Status
     status: {
       type: String,
+      enum: ["Pending", "Confirmed", "Completed", "Cancelled"],
       default: "Pending",
     },
 
     notes: String,
   },
-
   {
     timestamps: true,
   }
@@ -403,165 +447,142 @@ app.post("/register", async (req, res) => {
 // =====================================================
 // LOGIN
 // =====================================================
+// =====================================================
+// COMMON LOGIN API - ADMIN, PATIENT & DOCTOR
+// =====================================================
 app.post("/login", async (req, res) => {
-
   try {
 
-    const {
-      email,
-      password
-    } = req.body;
+    const { email, password } = req.body;
 
-    // --------------------------------
-    // Validate input
-    // --------------------------------
+    // =========================================
+    // 1. VALIDATE INPUT
+    // =========================================
 
     if (!email || !password) {
-
       return res.status(400).json({
-
         success: false,
-
         message: "Email and password are required"
-
       });
-
     }
 
-    // =================================================
-    // 1. CHECK PATIENT
-    // =================================================
+    const normalizedEmail = email.trim().toLowerCase();
+console.log("Entered Email:", normalizedEmail);
+console.log("Configured Admin Email:", process.env.ADMIN_EMAIL);
+console.log("Admin Password Loaded:", !!process.env.ADMIN_PASSWORD);
+    // =========================================
+// 2. CHECK ADMIN LOGIN
+// =========================================
+
+const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+const adminPassword = process.env.ADMIN_PASSWORD?.trim();
+
+if (adminEmail && normalizedEmail === adminEmail) {
+
+  if (!adminPassword || password !== adminPassword) {
+    return res.status(401).json({
+      success: false,
+      message: "Invalid Admin Password"
+    });
+  }
+
+  return res.status(200).json({
+    success: true,
+    message: "Admin Login Successful",
+    role: "admin",
+    user: {
+      name: "CareBridge Admin",
+      email: adminEmail,
+      role: "admin"
+    }
+  });
+}
+
+    // =========================================
+    // 3. CHECK PATIENT LOGIN
+    // =========================================
 
     const patient = await Patient.findOne({
-      email
+      email: normalizedEmail
     });
 
     if (patient) {
 
-      const isMatch =
-        await bcrypt.compare(
-          password,
-          patient.password
-        );
+      const isMatch = await bcrypt.compare(
+        password,
+        patient.password
+      );
 
       if (!isMatch) {
-
-        return res.status(400).json({
-
+        return res.status(401).json({
           success: false,
-
           message: "Invalid Password"
-
         });
-
       }
 
-      // --------------------------------
-      // Save Patient Login
-      // --------------------------------
+      // Save Patient Login History
 
       const loginLog = new LoginLog({
-
         userId: patient.patientId,
-
         PatientId: patient.patientId,
-
         DoctorId: null,
-
         name: patient.name,
-
         email: patient.email,
-
         role: "patient"
-
       });
 
       await loginLog.save();
 
-      // --------------------------------
-      // Patient Response
-      // --------------------------------
-
       return res.status(200).json({
-
         success: true,
-
         message: "Patient Login Successful",
-
         role: "patient",
-
         user: {
-
           patientId: patient.patientId,
-
           name: patient.name,
-
           email: patient.email,
-
           phone: patient.phone,
-
           age: patient.age,
-
           gender: patient.gender,
-
           bloodGroup: patient.bloodGroup,
-
           medicalHistory: patient.medicalHistory
-
         }
-
       });
 
     }
 
-    // =================================================
-    // 2. CHECK DOCTOR
-    // =================================================
+    // =========================================
+    // 4. CHECK DOCTOR LOGIN
+    // =========================================
 
     const doctor = await Doctor.findOne({
-      email
+      email: normalizedEmail
     });
 
     if (doctor) {
-      
 
-      if (password!=doctor.password ){
+      // Simple password comparison
+      // Matching your existing doctor registration
 
-        return res.status(400).json({
-
+      if (password !== doctor.password) {
+        return res.status(401).json({
           success: false,
-
           message: "Invalid Password"
-
         });
-
       }
 
-      // --------------------------------
-      // Save Doctor Login
-      // --------------------------------
+      // Save Doctor Login History
 
       const loginLog = new LoginLog({
-
         userId: doctor.doctorId,
-
         PatientId: null,
-
         DoctorId: doctor.doctorId,
-
         name: doctor.name,
-
         email: doctor.email,
-
         role: "doctor"
-
       });
 
       await loginLog.save();
-
-      // --------------------------------
-      // Doctor Response
-      // --------------------------------
 
       return res.status(200).json({
         success: true,
@@ -569,57 +590,39 @@ app.post("/login", async (req, res) => {
         role: "doctor",
         user: {
           doctorId: doctor.doctorId,
-
           name: doctor.name,
-
           email: doctor.email,
-
           phone: doctor.phone,
-
           specialization: doctor.specialization,
-
           qualification: doctor.qualification,
-
           experience: doctor.experience,
-
           hospital: doctor.hospital,
-
           status: doctor.status
-
         }
-
       });
 
     }
 
-    // =================================================
-    // 3. NO USER FOUND
-    // =================================================
+    // =========================================
+    // 5. NO USER FOUND
+    // =========================================
 
     return res.status(404).json({
-
       success: false,
-
-      message: "No patient or doctor found with this email"
-
+      message: "No Admin, Patient or Doctor found with this email"
     });
 
   } catch (error) {
 
     console.log("Login Error:", error);
 
-    res.status(500).json({
-
+    return res.status(500).json({
       success: false,
-
       message: error.message
-
     });
 
   }
-
 });
-
 // =====================================================
 // OFFLINE ASSESSMENT SYNC
 // =====================================================
@@ -723,235 +726,182 @@ app.post("/api/offline-sync", async (req, res) => {
 // =====================================================
 // DOCTOR WELCOME CARD
 // =====================================================
+// =====================================================
+// DOCTOR WELCOME CARD
+// =====================================================
+
 app.get("/doctor/welcome", async (req, res) => {
-
   try {
+    // Get latest doctor login only
+    const latestLogin = await LoginLog.findOne({
+      role: "doctor",
+    }).sort({
+      createdAt: -1,
+    });
 
-    const latestLogin = await LoginLog
-      .findOne()
-      .sort({ createdAt: -1 });
-
-    if (!latestLogin) {
-
+    if (!latestLogin || !latestLogin.DoctorId) {
       return res.status(404).json({
         success: false,
-        message: "No login found"
+        message: "No doctor login found.",
       });
-
     }
 
+    // Find logged-in doctor
     const doctor = await Doctor.findOne({
-      doctorId: latestLogin.DoctorId
-    }).select(
-      "doctorId name specialization qualification experience hospital status"
-    );
+      doctorId: latestLogin.DoctorId,
+    }).select("-password");
 
     if (!doctor) {
-
       return res.status(404).json({
         success: false,
-        message: "Doctor not found"
+        message: "Doctor not found.",
       });
-
     }
 
-    console.log("Doctor found:", doctor);
-
-    res.json({
+    return res.status(200).json({
       success: true,
-      doctor
+      doctor: {
+        doctorId: doctor.doctorId,
+        name: doctor.name,
+        email: doctor.email,
+        phone: doctor.phone,
+        specialization: doctor.specialization,
+        qualification: doctor.qualification,
+        experience: doctor.experience,
+        hospital: doctor.hospital,
+        status: doctor.status,
+      },
     });
 
   } catch (error) {
+    console.error("Doctor Welcome Error:", error);
 
-    console.error(error);
-
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
-      message: error.message
+      message: error.message,
     });
-
   }
-
 });
+// =====================================================
+// DOCTOR DASHBOARD STATISTICS
+// =====================================================
 // =====================================================
 // DOCTOR DASHBOARD STATISTICS
 // =====================================================
 
 app.get("/doctor/dashboard/stats", async (req, res) => {
-
   try {
-
-    // -------------------------------------------------
-    // TEMPORARY: Get logged-in doctor
-    // -------------------------------------------------
-    // Later we will get doctorId from JWT/session.
-    // For now we use DOC001.
-    // -------------------------------------------------
-
-    const doctorId = "DOC001";
-
-
-    // -------------------------------------------------
-    // Check Doctor
-    // -------------------------------------------------
-
-    const doctor = await Doctor.findOne({
-      doctorId: doctorId
+    // Get latest doctor login
+    const latestLogin = await LoginLog.findOne({
+      role: "doctor",
+    }).sort({
+      createdAt: -1,
     });
 
-    if (!doctor) {
-
+    if (!latestLogin || !latestLogin.DoctorId) {
       return res.status(404).json({
-
         success: false,
-
-        message: "Doctor not found"
-
+        message: "Doctor login not found.",
       });
-
     }
 
+    const doctorId = latestLogin.DoctorId;
 
-    // -------------------------------------------------
-    // Today's Date
-    // -------------------------------------------------
+    // Verify doctor
+    const doctor = await Doctor.findOne({
+      doctorId,
+    }).select("-password");
 
-    const startOfDay = new Date();
+    if (!doctor) {
+      return res.status(404).json({
+        success: false,
+        message: "Doctor not found.",
+      });
+    }
 
-    startOfDay.setHours(
-      0,
-      0,
-      0,
-      0
+    // Fetch doctor's appointments
+    const appointments = await Appointment.find({
+      "doctor.doctorId": doctorId,
+    }).sort({
+      createdAt: -1,
+    });
+
+    // Today's date
+    const today = new Date();
+
+    const todayDate =
+      `${today.getFullYear()}-${String(
+        today.getMonth() + 1
+      ).padStart(2, "0")}-${String(
+        today.getDate()
+      ).padStart(2, "0")}`;
+
+    // Today's appointments
+    const todayAppointments = appointments.filter(
+      (appointment) =>
+        appointment.appointmentDate === todayDate
     );
 
-
-    const endOfDay = new Date();
-
-    endOfDay.setHours(
-      23,
-      59,
-      59,
-      999
+    // Pending appointments
+    const pendingAppointments = appointments.filter(
+      (appointment) =>
+        appointment.status === "Pending"
     );
 
+    // Confirmed appointments
+    const confirmedAppointments = appointments.filter(
+      (appointment) =>
+        appointment.status === "Confirmed"
+    );
 
-    // -------------------------------------------------
-    // Today's Appointments
-    // -------------------------------------------------
+    // Completed appointments
+    const completedAppointments = appointments.filter(
+      (appointment) =>
+        appointment.status === "Completed"
+    );
 
-    const todayAppointments =
-      await Appointment.countDocuments({
+    // Unique patients
+    const patientIds = new Set(
+      appointments
+        .map((appointment) => appointment.patientId)
+        .filter(Boolean)
+    );
 
-        doctorId: doctorId,
-
-        appointmentDate: {
-          $gte: startOfDay,
-          $lte: endOfDay
-        }
-
-      });
-
-
-    // -------------------------------------------------
-    // Pending Appointments
-    // -------------------------------------------------
-
-    const pendingAppointments =
-      await Appointment.countDocuments({
-
-        doctorId: doctorId,
-
-        status: "Pending"
-
-      });
-
-
-    // -------------------------------------------------
-    // Completed Consultations
-    // -------------------------------------------------
-
-    const completedConsultations =
-      await Appointment.countDocuments({
-
-        doctorId: doctorId,
-
-        status: "Completed"
-
-      });
-
-
-    // -------------------------------------------------
-    // Total Unique Patients
-    // -------------------------------------------------
-
-    const uniquePatients =
-      await Appointment.distinct(
-        "patientId",
-        {
-          doctorId: doctorId
-        }
-      );
-    
-
-    const totalPatients =
-      uniquePatients.length;
-
-
-    // -------------------------------------------------
-    // Response
-    // -------------------------------------------------
-
-    res.status(200).json({
-
+    return res.status(200).json({
       success: true,
 
+      doctor: {
+        doctorId: doctor.doctorId,
+        name: doctor.name,
+        email: doctor.email,
+        specialization: doctor.specialization,
+        qualification: doctor.qualification,
+        experience: doctor.experience,
+        hospital: doctor.hospital,
+        status: doctor.status,
+      },
+
       statistics: {
+        todayAppointments: todayAppointments.length,
+        totalAppointments: appointments.length,
+        pendingAppointments: pendingAppointments.length,
+        confirmedAppointments: confirmedAppointments.length,
+        completedAppointments: completedAppointments.length,
+        totalPatients: patientIds.size,
+      },
 
-        todayAppointments,
-
-        totalPatients,
-
-        pendingAppointments,
-
-        completedConsultations
-
-      }
-
+      appointments,
     });
 
-  }
+  } catch (error) {
+    console.error("Doctor Dashboard Statistics Error:", error);
 
-  catch (error) {
-
-    console.error(
-      "Dashboard Statistics Error:",
-      error
-    );
-
-    res.status(500).json({
-
+    return res.status(500).json({
       success: false,
-
-      message: error.message
-
+      message: error.message,
     });
-
   }
-
 });
-// =====================================================
-// UPDATE APPOINTMENT STATUS
-// =====================================================
-
-
-// =====================================================
-// EMERGENCY ESCALATION
-// =====================================================
-// =====================================================
-// EMERGENCY ESCALATION SCHEMA
-// =====================================================
 
 const emergencyEscalationSchema = new mongoose.Schema(
   {
@@ -1131,7 +1081,6 @@ app.post(
     }
   }
 );
-
 
 app.put(
   "/appointment/:appointmentId/status",
