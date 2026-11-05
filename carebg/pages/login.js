@@ -64,8 +64,10 @@ export default function PatientLogin() {
        alert(res.data.role);
   if(res.data.role === "patient") { 
       router.push("/patientdash");}
-  else{
+  else if(res.data.role === "doctor") {
     router.push("/doctordash");
+  }else{
+    router.push("/admindash");
   }
     } catch (err) {
       alert(err.response?.data?.message || "Login Failed");

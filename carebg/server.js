@@ -946,6 +946,137 @@ const EmergencyEscalation = mongoose.model(
   emergencyEscalationSchema
 );
 
+// =============================================
+// ADMIN - CREATE DOCTOR
+// =============================================
+
+app.post("/admin/doctors", async (req, res) => {
+  try {
+
+    const {
+      name,
+      email,
+      password,
+      phone,
+      specialization,
+      qualification,
+      experience,
+      hospital,
+      status
+    } = req.body;
+
+    // 1. Validate required fields
+
+    if (
+      !name ||
+      !email ||
+      !password ||
+      !phone ||
+      !specialization ||
+      !qualification ||
+      experience === undefined ||
+      !hospital
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Please fill all required fields"
+      });
+    }
+
+    if (Number(experience) < 0 || !Number.isFinite(Number(experience))) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid experience value"
+      });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+
+    // 2. Check existing doctor
+
+    const existingDoctor = await Doctor.findOne({
+      email: normalizedEmail
+    });
+
+    if (existingDoctor) {
+      return res.status(409).json({
+        success: false,
+        message: "Doctor email already exists"
+      });
+    }
+
+    // 3. Generate Doctor ID
+
+    const totalDoctors = await Doctor.countDocuments();
+
+    let doctorId = "DOC" + String(totalDoctors + 1).padStart(3, "0");
+
+    // Avoid duplicate ID if a previous record was deleted
+    while (await Doctor.exists({ doctorId })) {
+      const nextNumber = Number(doctorId.replace("DOC", "")) + 1;
+      doctorId = "DOC" + String(nextNumber).padStart(3, "0");
+    }
+
+    // 4. Create Doctor
+
+    const doctor = new Doctor({
+
+      doctorId,
+
+      name: name.trim(),
+
+      email: normalizedEmail,
+
+      // Matches your existing doctor login comparison.
+      password: password,
+
+      phone: phone.trim(),
+
+      specialization,
+
+      qualification,
+
+      experience: Number(experience),
+
+      hospital: hospital.trim(),
+
+      status: status || "Available"
+
+    });
+
+    // 5. Save to MongoDB
+
+    await doctor.save();
+
+    // 6. Return response without password
+
+    const doctorResponse = doctor.toObject();
+    delete doctorResponse.password;
+
+    return res.status(201).json({
+
+      success: true,
+
+      message: "Doctor created successfully",
+
+      doctor: doctorResponse
+
+    });
+
+  } catch (error) {
+
+    console.log("Create Doctor Error:", error);
+
+    return res.status(500).json({
+
+      success: false,
+
+      message: error.message
+
+    });
+
+  }
+});
 
 // =====================================================
 // CREATE EMERGENCY ESCALATION
