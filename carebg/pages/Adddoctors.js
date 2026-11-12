@@ -189,7 +189,7 @@ export default function AddDoctor() {
               </Typography>
 
               <Typography fontSize={13} color="#64748B">
-                Admin / Add Doctor
+                 Add Doctor
               </Typography>
             </Box>
 
@@ -198,7 +198,7 @@ export default function AddDoctor() {
           <Button
             variant="outlined"
             startIcon={<Dashboard />}
-            onClick={() => router.push("/admin/dashboard")}
+            onClick={() => router.push("/doctorslist")}
             sx={{
               borderRadius: 2,
               textTransform: "none",

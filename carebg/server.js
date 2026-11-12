@@ -2517,6 +2517,70 @@ app.post("/riskAssessment", async (req, res) => {
     });
   }
 });
+
+// =============================================
+// ADMIN - GET ALL DOCTORS
+// =============================================
+
+app.get("/admin/doctors", async (req, res) => {
+  try {
+
+    const doctors = await Doctor.find();
+   console.log("Retrieved Doctors:", doctors);
+    return res.status(200).json({
+      success: true,
+      totalDoctors: doctors.length,
+      doctors
+    });
+
+  } catch (error) {
+
+    console.log("Get Doctors Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: error.message
+    });
+
+  }
+});
+
+// =============================================
+// ADMIN - DELETE DOCTOR
+// =============================================
+
+app.delete("/admin/doctors/:doctorId", async (req, res) => {
+  try {
+
+    const { doctorId } = req.params;
+
+    const doctor = await Doctor.findOneAndDelete({
+      doctorId
+    });
+
+    if (!doctor) {
+      return res.status(404).json({
+        success: false,
+        message: "Doctor not found"
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Doctor deleted successfully"
+    });
+
+  } catch (error) {
+
+    console.log("Delete Doctor Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: error.message
+    });
+
+  }
+});
 // Retrieve a patient's assessment history
 app.get("/api/health-assessments/:patientId", async (req, res) => {
   try {
