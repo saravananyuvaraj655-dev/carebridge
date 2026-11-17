@@ -1,655 +1,926 @@
-import { useEffect, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+
+import axios from "axios";
 import { useRouter } from "next/router";
 
 import {
   Box,
-  Paper,
   Typography,
-  Button,
-  CircularProgress,
-  Chip,
-  Alert,
-  TextField,
-  MenuItem,
+  Card,
+  CardContent,
+  Drawer,
+  List,
+  ListItem,
+  ListItemButton,
+  ListItemIcon,
+  ListItemText,
+  AppBar,
+  Toolbar,
+  IconButton,
+  Avatar,
   Divider,
+  Button,
+  TextField,
+  InputAdornment,
+  Chip,
+  CircularProgress,
+  Alert,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  MenuItem,
+  Tooltip,
+  Snackbar,
+  useMediaQuery,
+  useTheme,
+  Paper,
 } from "@mui/material";
 
-import LocationOnIcon from "@mui/icons-material/LocationOn";
-import LocalHospitalIcon from "@mui/icons-material/LocalHospital";
-import MyLocationIcon from "@mui/icons-material/MyLocation";
-import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
-import MedicalServicesIcon from "@mui/icons-material/MedicalServices";
-import CheckCircleIcon from "@mui/icons-material/CheckCircle";
+import {
+  Dashboard,
+  People,
+  MedicalServices,
+  CalendarMonth,
+  LocalHospital,
+  Analytics,
+  Logout,
+  Menu as MenuIcon,
+  Search,
+  Refresh,
+  Visibility,
+  Edit,
+  Delete,
+  Close,
+  Person,
+  Email,
+  Phone,
+  Cake,
+  Bloodtype,
+  AccessTime,
+  EventAvailable,
+  PendingActions,
+  CheckCircle,
+  Cancel,
+  AssignmentInd,
+  Emergency,
+  FilterList,
+  MedicalInformation,
+} from "@mui/icons-material";
 
-import axios from "axios";
+// =====================================================
+// CONFIGURATION
+// =====================================================
 
-export default function Appointments() {
+const API = "http://localhost:5000";
+
+const DRAWER_WIDTH = 270;
+
+const initialStats = {
+  totalAppointments: 0,
+  pendingAppointments: 0,
+  confirmedAppointments: 0,
+  completedAppointments: 0,
+  cancelledAppointments: 0,
+};
+
+const statusStyles = {
+  Pending: {
+    color: "#B45309",
+    bg: "#FEF3C7",
+  },
+  Confirmed: {
+    color: "#15803D",
+    bg: "#DCFCE7",
+  },
+  Completed: {
+    color: "#1D4ED8",
+    bg: "#DBEAFE",
+  },
+  Cancelled: {
+    color: "#B91C1C",
+    bg: "#FEE2E2",
+  },
+};
+
+// =====================================================
+// HELPER FUNCTIONS
+// =====================================================
+
+const getInitial = (name) =>
+  name?.trim()?.charAt(0)?.toUpperCase() || "P";
+
+const getHospitalName = (hospital) => {
+  if (!hospital) return "Not specified";
+
+  if (typeof hospital === "string") return hospital;
+
+  return hospital.name || hospital.hospitalName || "Not specified";
+};
+
+const formatDate = (value) => {
+  if (!value) return "—";
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return "—";
+
+  return date.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+};
+
+const getDateInputValue = (value) => {
+  if (!value) return "";
+
+  if (
+    typeof value === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(value)
+  ) {
+    return value;
+  }
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return "";
+
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+};
+
+// =====================================================
+// STAT CARD
+// =====================================================
+
+function StatCard({
+  title,
+  value,
+  subtitle,
+  icon,
+  color,
+  bg,
+}) {
+  return (
+    <Card
+      elevation={0}
+      sx={{
+        height: "100%",
+        minWidth: 0,
+        minHeight: 145,
+        border: "1px solid #E8EDF5",
+        borderRadius: 3,
+        boxShadow: "0 3px 12px rgba(15,23,42,0.035)",
+        transition: "0.25s",
+
+        "&:hover": {
+          transform: "translateY(-4px)",
+          boxShadow: "0 10px 25px rgba(15,23,42,0.08)",
+        },
+      }}
+    >
+      <CardContent
+        sx={{
+          p: 2.5,
+          height: "100%",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 1,
+          "&:last-child": {
+            pb: 2.5,
+          },
+        }}
+      >
+        <Box sx={{ minWidth: 0 }}>
+          <Typography
+            fontSize={13}
+            fontWeight={600}
+            color="#64748B"
+          >
+            {title}
+          </Typography>
+
+          <Typography
+            fontSize={30}
+            fontWeight={800}
+            color="#172B4D"
+            mt={1}
+            lineHeight={1.2}
+          >
+            {value}
+          </Typography>
+
+          <Typography
+            fontSize={11}
+            color="#94A3B8"
+            mt={1}
+          >
+            {subtitle}
+          </Typography>
+        </Box>
+
+        <Box
+          sx={{
+            width: 46,
+            height: 46,
+            minWidth: 46,
+            borderRadius: 2.5,
+            bgcolor: bg,
+            color,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          {icon}
+        </Box>
+      </CardContent>
+    </Card>
+  );
+}
+
+// =====================================================
+// SECTION HEADING
+// =====================================================
+
+function SectionTitle({ title, subtitle }) {
+  return (
+    <Box mb={2.5}>
+      <Typography
+        fontSize={19}
+        fontWeight={800}
+        color="#172B4D"
+      >
+        {title}
+      </Typography>
+
+      <Typography
+        fontSize={13}
+        color="#64748B"
+        mt={0.5}
+      >
+        {subtitle}
+      </Typography>
+    </Box>
+  );
+}
+
+// =====================================================
+// STATUS BADGE
+// =====================================================
+
+function StatusBadge({ status }) {
+  const style =
+    statusStyles[status] || statusStyles.Pending;
+
+  return (
+    <Chip
+      label={status || "Pending"}
+      size="small"
+      sx={{
+        minWidth: 90,
+        height: 27,
+        fontWeight: 700,
+        fontSize: 11,
+        color: style.color,
+        bgcolor: style.bg,
+        borderRadius: 2,
+      }}
+    />
+  );
+}
+
+// =====================================================
+// INFORMATION ROW
+// =====================================================
+
+function InformationRow({ icon, label, value }) {
+  return (
+    <Box
+      display="flex"
+      alignItems="center"
+      gap={1.5}
+    >
+      <Box
+        sx={{
+          width: 38,
+          height: 38,
+          minWidth: 38,
+          borderRadius: 2,
+          bgcolor: "#EFF6FF",
+          color: "#2563EB",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        {icon}
+      </Box>
+
+      <Box sx={{ minWidth: 0 }}>
+        <Typography fontSize={11} color="#94A3B8">
+          {label}
+        </Typography>
+
+        <Typography
+          fontSize={13}
+          fontWeight={600}
+          color="#334155"
+          sx={{ overflowWrap: "anywhere" }}
+        >
+          {value || "Not available"}
+        </Typography>
+      </Box>
+    </Box>
+  );
+}
+
+// =====================================================
+// MAIN COMPONENT
+// =====================================================
+
+export default function AdminAppointments() {
   const router = useRouter();
 
-  // =====================================================
-  // STATE
-  // =====================================================
+  const theme = useTheme();
 
-  const [locationLoading, setLocationLoading] = useState(true);
+  const isMobile = useMediaQuery(
+    theme.breakpoints.down("md")
+  );
 
-  const [latitude, setLatitude] = useState(null);
-  const [longitude, setLongitude] = useState(null);
+  // ---------------------------------------------------
+  // STATES
+  // ---------------------------------------------------
 
-  const [locationError, setLocationError] = useState("");
+  const [mobileOpen, setMobileOpen] = useState(false);
 
-  const [hospitals, setHospitals] = useState([]);
+  const [appointments, setAppointments] = useState([]);
 
-  const [hospitalLoading, setHospitalLoading] = useState(false);
+  const [doctors, setDoctors] = useState([]);
 
-  const [selectedHospital, setSelectedHospital] = useState(null);
+  const [statistics, setStatistics] = useState(initialStats);
 
-  const [specialist, setSpecialist] =
-    useState("General Physician");
+  const [loading, setLoading] = useState(true);
 
-  const [disease, setDisease] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
 
-  const [doctor, setDoctor] = useState("");
+  const [error, setError] = useState("");
 
-  const [date, setDate] = useState("");
+  const [search, setSearch] = useState("");
 
-  const [time, setTime] = useState("");
+  const [statusFilter, setStatusFilter] = useState("All");
 
-  const [reason, setReason] = useState("");
+  const [specialistFilter, setSpecialistFilter] = useState("All");
 
-  const [success, setSuccess] = useState(false);
+  const [dateFilter, setDateFilter] = useState("");
 
-  // =====================================================
-  // GET DISEASE / SPECIALIST FROM LOCAL STORAGE
-  // =====================================================
+  const [selectedAppointment, setSelectedAppointment] =
+    useState(null);
 
-  useEffect(() => {
-    if (typeof window === "undefined") return;
+  const [detailsOpen, setDetailsOpen] = useState(false);
 
-    try {
-      const predictions =
-        JSON.parse(
-          localStorage.getItem("prediction")
-        ) || [];
+  const [assignOpen, setAssignOpen] = useState(false);
 
-      const storedDiseaseInfo =
-        JSON.parse(
-          localStorage.getItem("diseaseInfo")
-        );
+  const [selectedDoctor, setSelectedDoctor] = useState("");
 
-      if (predictions.length > 0) {
-        setDisease(
-          predictions[0].disease || ""
-        );
-      }
+  const [saving, setSaving] = useState(false);
 
-      if (storedDiseaseInfo?.specialist) {
-        setSpecialist(
-          storedDiseaseInfo.specialist
-        );
-      }
-    } catch (error) {
-      console.log(
-        "LocalStorage error:",
-        error
-      );
-    }
-  }, []);
+  const [snackbar, setSnackbar] = useState({
+    open: false,
+    message: "",
+    severity: "success",
+  });
 
-  // =====================================================
-  // DETECT GPS LOCATION
-  // =====================================================
+  // ---------------------------------------------------
+  // NOTIFICATION
+  // ---------------------------------------------------
 
-  useEffect(() => {
-    if (!navigator.geolocation) {
-      setLocationError(
-        "Geolocation is not supported by this browser."
-      );
-
-      setLocationLoading(false);
-
-      return;
-    }
-
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const lat =
-          position.coords.latitude;
-
-        const lng =
-          position.coords.longitude;
-
-        console.log(
-          "Patient Latitude:",
-          lat
-        );
-
-        console.log(
-          "Patient Longitude:",
-          lng
-        );
-
-        setLatitude(lat);
-        setLongitude(lng);
-
-        setLocationLoading(false);
-
-        // Find nearby hospitals
-        findNearbyHospitals(lat, lng);
-      },
-
-      (error) => {
-        console.log(
-          "GPS Error:",
-          error
-        );
-
-        setLocationLoading(false);
-
-        setLocationError(
-          "Unable to detect your location. Please allow location access in your browser."
-        );
-      },
-
-      {
-        enableHighAccuracy: true,
-        timeout: 10000,
-        maximumAge: 0,
-      }
-    );
-  }, []);
-
-  // =====================================================
-  // FIND NEARBY HOSPITALS
-  // =====================================================
-  //
-  // Backend will search:
-  //
-  // 10 KM
-  //    ↓
-  // if none
-  //    ↓
-  // 20 KM
-  //    ↓
-  // if none
-  //    ↓
-  // 50 KM
-  //
-  // =====================================================
-
-  const findNearbyHospitals = async (
-    lat,
-    lng
+  const showMessage = (
+    message,
+    severity = "success"
   ) => {
-    try {
-      setHospitalLoading(true);
+    setSnackbar({
+      open: true,
+      message,
+      severity,
+    });
+  };
 
-      setLocationError("");
+  const closeSnackbar = () => {
+    setSnackbar((previous) => ({
+      ...previous,
+      open: false,
+    }));
+  };
 
-      console.log(
-        "Searching hospitals near:",
-        lat,
-        lng
-      );
+  // ---------------------------------------------------
+  // FETCH APPOINTMENTS
+  // ---------------------------------------------------
 
-      const response = await axios.get(
-        "http://localhost:5000/nearbyHospitals",
-        {
-          params: {
-            latitude: lat,
-            longitude: lng,
-          },
+  const fetchAppointments = useCallback(
+    async (showLoader = true) => {
+      if (showLoader) {
+        setLoading(true);
+      } else {
+        setRefreshing(true);
+      }
+
+      setError("");
+
+      try {
+        const response = await axios.get(
+          `${API}/admin/appointments`
+        );
+
+        if (!response.data.success) {
+          throw new Error(
+            response.data.message ||
+              "Unable to load appointments"
+          );
         }
-      );
 
-      console.log(
-        "Hospital API response:",
-        response.data
+        setAppointments(
+          response.data.appointments || []
+        );
+
+        setStatistics({
+          ...initialStats,
+          ...response.data.statistics,
+        });
+
+      } catch (err) {
+        console.error("Appointment error:", err);
+
+        setError(
+          err.response?.data?.message ||
+            err.message ||
+            "Unable to connect to backend"
+        );
+
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    []
+  );
+
+  // ---------------------------------------------------
+  // FETCH DOCTORS
+  // ---------------------------------------------------
+
+  const fetchDoctors = useCallback(async () => {
+    try {
+      const response = await axios.get(
+        `${API}/admin/appointments/doctors`
       );
 
       if (response.data.success) {
-        setHospitals(
-          response.data.hospitals || []
-        );
-
-        if (
-          response.data.hospitals?.length === 0
-        ) {
-          setLocationError(
-            response.data.message ||
-              "No hospitals were found within 50 km of your current location."
-          );
-        }
-      } else {
-        setHospitals([]);
-
-        setLocationError(
-          "Unable to find nearby hospitals."
-        );
+        setDoctors(response.data.doctors || []);
       }
-    } catch (error) {
-      console.log(
-        "Hospital search error:",
-        error
+    } catch (err) {
+      console.error("Doctor fetch error:", err);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchAppointments();
+    fetchDoctors();
+  }, [fetchAppointments, fetchDoctors]);
+
+  // ---------------------------------------------------
+  // FILTER SPECIALISTS
+  // ---------------------------------------------------
+
+  const specialists = useMemo(() => {
+    return [
+      ...new Set(
+        appointments
+          .map((a) => a.specialist)
+          .filter(Boolean)
+      ),
+    ];
+  }, [appointments]);
+
+  // ---------------------------------------------------
+  // FILTER APPOINTMENTS
+  // ---------------------------------------------------
+
+  const filteredAppointments = useMemo(() => {
+    return appointments.filter((appointment) => {
+      const query = search.trim().toLowerCase();
+
+      const patientName =
+        appointment.patientName ||
+        appointment.patient?.name ||
+        "";
+
+      const doctorName =
+        appointment.doctor?.name || "";
+
+      const patientId =
+        appointment.patientId ||
+        appointment.patient?.patientId ||
+        "";
+
+      const appointmentId = String(
+        appointment._id || ""
       );
 
-      console.log(
-        "Server response:",
-        error.response?.data
+      const matchesSearch =
+        !query ||
+        patientName.toLowerCase().includes(query) ||
+        doctorName.toLowerCase().includes(query) ||
+        String(patientId).toLowerCase().includes(query) ||
+        appointmentId.toLowerCase().includes(query) ||
+        String(appointment.specialist || "")
+          .toLowerCase()
+          .includes(query);
+
+      const matchesStatus =
+        statusFilter === "All" ||
+        appointment.status === statusFilter;
+
+      const matchesSpecialist =
+        specialistFilter === "All" ||
+        appointment.specialist === specialistFilter;
+
+      const matchesDate =
+        !dateFilter ||
+        getDateInputValue(
+          appointment.appointmentDate
+        ) === dateFilter;
+
+      return (
+        matchesSearch &&
+        matchesStatus &&
+        matchesSpecialist &&
+        matchesDate
+      );
+    });
+  }, [
+    appointments,
+    search,
+    statusFilter,
+    specialistFilter,
+    dateFilter,
+  ]);
+
+  // ---------------------------------------------------
+  // UPDATE APPOINTMENT STATUS
+  // ---------------------------------------------------
+
+  const updateStatus = async (appointment, status) => {
+    try {
+      setSaving(true);
+
+      const response = await axios.patch(
+        `${API}/admin/appointments/${appointment._id}`,
+        { status }
       );
 
-      setHospitals([]);
+      if (!response.data.success) {
+        throw new Error(response.data.message);
+      }
 
-      setLocationError(
-        "Unable to load nearby hospitals. Please make sure the backend server is running."
+      showMessage(
+        `Appointment ${status.toLowerCase()} successfully`
       );
+
+      setDetailsOpen(false);
+
+      await fetchAppointments(false);
+
+    } catch (err) {
+      showMessage(
+        err.response?.data?.message ||
+          err.message ||
+          "Unable to update appointment",
+        "error"
+      );
+
     } finally {
-      setHospitalLoading(false);
+      setSaving(false);
     }
   };
 
-  // =====================================================
-  // SELECT HOSPITAL
-  // =====================================================
+  // ---------------------------------------------------
+  // VIEW APPOINTMENT
+  // ---------------------------------------------------
 
-  const handleHospitalSelect = (
-    hospital
-  ) => {
-    setSelectedHospital(hospital);
-
-    setDoctor("");
+  const handleView = (appointment) => {
+    setSelectedAppointment(appointment);
+    setDetailsOpen(true);
   };
 
-  // =====================================================
-  // CONFIRM APPOINTMENT
-  // =====================================================
- const handleConfirmAppointment = async () => {
+  // ---------------------------------------------------
+  // ASSIGN DOCTOR
+  // ---------------------------------------------------
 
-  // ============================================
-  // VALIDATION
-  // ============================================
+  const handleAssign = (appointment) => {
+    setSelectedAppointment(appointment);
 
-  if (!selectedHospital) {
-    alert("Please select a hospital.");
-    return;
-  }
-
-  if (!doctor) {
-    alert("Please select a doctor.");
-    return;
-  }
-
-  if (!date) {
-    alert("Please select an appointment date.");
-    return;
-  }
-
-  if (!time) {
-    alert("Please select an appointment time.");
-    return;
-  }
-
-
-  try {
-
-    // ============================================
-    // GET PATIENT DATA
-    // ============================================
-
-    const patientData =
-      JSON.parse(
-        localStorage.getItem("patient")
-      ) || {};
-
-    const patientId =
-      patientData.patientId ||
-      localStorage.getItem("patientId");
-
-    const patientName =
-      patientData.name ||
-      patientData.patientName ||
-      localStorage.getItem("patientName");
-
-    const patientEmail =
-      patientData.email ||
-      localStorage.getItem("patientEmail");
-
-    const appointmentData = {
-
-      // Disease
-      disease:
-        disease ||
-        "General Consultation",
-
-
-      // Specialist
-      specialist:
-        specialist ||
-        "General Physician",
-
-
-      // Hospital
-      hospital: {
-
-        name:
-          selectedHospital.name,
-
-        address:
-          selectedHospital.address ||
-          "Address unavailable",
-
-        latitude:
-          selectedHospital.latitude ||
-          null,
-
-        longitude:
-          selectedHospital.longitude ||
-          null,
-
-      },
-
-
-      // Doctor
-      doctor: {
-
-        name:
-          doctor,
-
-        specialization:
-          specialist ||
-          "General Physician",
-
-      },
-
-
-      // Appointment
-      appointmentDate:
-        date,
-
-      appointmentTime:
-        time,
-
-
-      // Patient GPS location
-      patientLocation: {
-
-        latitude:
-          latitude ||
-          null,
-
-        longitude:
-          longitude ||
-          null,
-
-      },
-
-
-      // Reason / notes
-      notes:
-        reason ||
-        "",
-
-    };
-
-
-    console.log(
-      "📅 Sending appointment:",
-      appointmentData
+    setSelectedDoctor(
+      appointment.doctor?.doctorId || ""
     );
 
+    setAssignOpen(true);
+  };
 
-    // ============================================
-    // CALL BACKEND API
-    // ============================================
+  const assignDoctor = async () => {
+    if (!selectedAppointment || !selectedDoctor) {
+      showMessage("Please select a doctor", "warning");
+      return;
+    }
 
-    const response = await axios.post(
+    try {
+      setSaving(true);
 
-      "http://localhost:5000/appointments",
+      const response = await axios.patch(
+        `${API}/admin/appointments/${selectedAppointment._id}`,
+        {
+          doctorId: selectedDoctor,
+        }
+      );
 
-      appointmentData,
-
-      {
-        headers: {
-          "Content-Type":
-            "application/json",
-        },
+      if (!response.data.success) {
+        throw new Error(response.data.message);
       }
 
-    );
+      setAssignOpen(false);
 
+      showMessage("Doctor assigned successfully");
 
-    console.log(
-      "✅ Backend response:",
-      response.data
-    );
+      await fetchAppointments(false);
 
-
-    // ============================================
-    // SUCCESS
-    // ============================================
-
-    if (response.data.success) {
-
-      // Save confirmed appointment locally
-      localStorage.setItem(
-
-        "appointment",
-
-        JSON.stringify(
-          response.data.appointment
-        )
-
+    } catch (err) {
+      showMessage(
+        err.response?.data?.message ||
+          err.message ||
+          "Doctor assignment failed",
+        "error"
       );
 
-
-      // Show success UI
-      setSuccess(true);
-
-
-      alert(
-        "Appointment confirmed successfully!"
-      );
-
+    } finally {
+      setSaving(false);
     }
+  };
 
+  // ---------------------------------------------------
+  // SIDEBAR
+  // ---------------------------------------------------
 
-  } catch (error) {
+  const menuItems = [
+    {
+      title: "Dashboard",
+      icon: <Dashboard />,
+      route: "/admin/dashboard",
+    },
+    {
+      title: "Doctor Management",
+      icon: <MedicalServices />,
+      route: "/Adddoctors",
+    },
+    {
+      title: "Patient Management",
+      icon: <People />,
+      route: "/admin/patients",
+    },
+    {
+      title: "Appointments",
+      icon: <CalendarMonth />,
+      route: "/admin/appointments",
+    },
+    {
+      title: "Emergency Management",
+      icon: <Emergency />,
+      route: "/admin/emergencies",
+    },
+    {
+      title: "Hospital Management",
+      icon: <LocalHospital />,
+      route: "/admin/hospitals",
+    },
+    {
+      title: "Reports & Analytics",
+      icon: <Analytics />,
+      route: "/admin/reports",
+    },
+  ];
 
-    // ============================================
-    // ERROR HANDLING
-    // ============================================
+  const handleLogout = () => {
+    localStorage.removeItem("user");
+    localStorage.removeItem("role");
+    router.push("/login");
+  };
 
-    console.error(
-      "❌ Appointment booking error:",
-      error
-    );
+  // ---------------------------------------------------
+  // SIDEBAR CONTENT
+  // ---------------------------------------------------
 
-
-    if (error.response) {
-
-      console.error(
-        "Backend error:",
-        error.response.data
-      );
-
-
-      alert(
-
-        error.response.data.message ||
-
-        "Failed to confirm appointment."
-
-      );
-
-    } else {
-
-      alert(
-
-        "Unable to connect to backend. " +
-        "Make sure your server is running on port 5000."
-
-      );
-
-    }
-
-  }
-
-};
-
-  if (locationLoading) {
-    return (
+  const drawerContent = (
+    <Box
+      sx={{
+        height: "100%",
+        bgcolor: "#101B32",
+        color: "#FFFFFF",
+        display: "flex",
+        flexDirection: "column",
+      }}
+    >
       <Box
         sx={{
-          minHeight: "100vh",
+          px: 3,
+          py: 3.5,
           display: "flex",
-          justifyContent: "center",
           alignItems: "center",
-          bgcolor: "#F5F8FC",
+          gap: 1.5,
         }}
       >
-        <Paper
+        <Box
           sx={{
-            p: 6,
-            textAlign: "center",
-            borderRadius: 5,
-            width: 430,
+            width: 46,
+            height: 46,
+            borderRadius: 2.5,
+            bgcolor: "#2563EB",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
           }}
         >
-          <MyLocationIcon
-            sx={{
-              fontSize: 65,
-              color: "#1976d2",
-            }}
-          />
+          <MedicalServices sx={{ fontSize: 28 }} />
+        </Box>
 
-          <Typography
-            variant="h5"
-            fontWeight="bold"
-            mt={2}
-          >
-            Detecting Your Location
+        <Box>
+          <Typography fontWeight={800} fontSize={20}>
+            CareBridge
           </Typography>
 
           <Typography
-            color="text.secondary"
-            mt={2}
+            fontSize={11}
+            color="#94A3B8"
+            letterSpacing={1.2}
           >
-            CareBridge is finding your
-            current location to suggest
-            nearby hospitals.
+            ADMIN PORTAL
           </Typography>
-
-          <CircularProgress
-            sx={{
-              mt: 4,
-            }}
-          />
-        </Paper>
+        </Box>
       </Box>
-    );
-  }
 
-  // =====================================================
-  // SUCCESS SCREEN
-  // =====================================================
+      <Divider sx={{ borderColor: "#29364C" }} />
 
-  if (success) {
-    return (
-      <Box
-        sx={{
-          minHeight: "100vh",
-          bgcolor: "#F5F8FC",
-          display: "flex",
-          justifyContent: "center",
-          alignItems: "center",
-          p: 3,
-        }}
-      >
-        <Paper
+      <Box sx={{ px: 2, pt: 3 }}>
+        <Typography
+          fontSize={11}
+          fontWeight={800}
+          color="#64748B"
           sx={{
-            maxWidth: 650,
-            width: "100%",
-            p: 5,
-            textAlign: "center",
-            borderRadius: 5,
+            px: 2,
+            mb: 2,
+            letterSpacing: 1,
           }}
         >
-          <CheckCircleIcon
-            sx={{
-              fontSize: 80,
-              color: "success.main",
-            }}
-          />
+          MAIN MENU
+        </Typography>
 
-          <Typography
-            variant="h4"
-            fontWeight="bold"
-            mt={2}
-          >
-            Appointment Confirmed
+        <List sx={{ p: 0 }}>
+          {menuItems.map((item) => (
+            <ListItem
+              key={item.title}
+              disablePadding
+              sx={{ mb: 0.8 }}
+            >
+              <ListItemButton
+                selected={item.title === "Appointments"}
+                onClick={() => {
+                  setMobileOpen(false);
+                  router.push(item.route);
+                }}
+                sx={{
+                  borderRadius: 2.5,
+                  py: 1.5,
+                  px: 2,
+                  color: "#CBD5E1",
+
+                  "&.Mui-selected": {
+                    bgcolor: "#2563EB",
+                    color: "#FFFFFF",
+                  },
+
+                  "&.Mui-selected:hover": {
+                    bgcolor: "#1D4ED8",
+                  },
+
+                  "&:hover": {
+                    bgcolor: "#1E2B43",
+                  },
+                }}
+              >
+                <ListItemIcon
+                  sx={{
+                    color: "inherit",
+                    minWidth: 42,
+                  }}
+                >
+                  {item.icon}
+                </ListItemIcon>
+
+                <ListItemText
+                  primary={item.title}
+                  primaryTypographyProps={{
+                    fontSize: 13,
+                    fontWeight: 600,
+                  }}
+                />
+              </ListItemButton>
+            </ListItem>
+          ))}
+        </List>
+      </Box>
+
+      <Box sx={{ flexGrow: 1 }} />
+
+      <Box sx={{ p: 2.5 }}>
+        <Divider
+          sx={{
+            borderColor: "#29364C",
+            mb: 2.5,
+          }}
+        />
+
+        <Box
+          display="flex"
+          alignItems="center"
+          gap={1.5}
+          mb={2}
+        >
+          <Avatar sx={{ bgcolor: "#2563EB" }}>
+            A
+          </Avatar>
+
+          <Box>
+            <Typography fontSize={13} fontWeight={700}>
+              CareBridge Admin
+            </Typography>
+
+            <Typography fontSize={11} color="#94A3B8">
+              Administrator
+            </Typography>
+          </Box>
+        </Box>
+
+        <Button
+          fullWidth
+          startIcon={<Logout />}
+          onClick={handleLogout}
+          sx={{
+            color: "#FCA5A5",
+            justifyContent: "flex-start",
+            textTransform: "none",
+          }}
+        >
+          Logout
+        </Button>
+      </Box>
+    </Box>
+  );
+
+  // ---------------------------------------------------
+  // LOADING SCREEN
+  // ---------------------------------------------------
+
+  if (loading) {
+    return (
+      <Box
+        minHeight="100vh"
+        display="flex"
+        justifyContent="center"
+        alignItems="center"
+        bgcolor="#F4F7FB"
+      >
+        <Stack alignItems="center" spacing={2}>
+          <CircularProgress />
+
+          <Typography color="#64748B">
+            Loading appointments...
           </Typography>
-
-          <Typography
-            color="text.secondary"
-            mt={2}
-          >
-            Your CareBridge appointment
-            has been successfully created.
-          </Typography>
-
-          <Divider
-            sx={{
-              my: 3,
-            }}
-          />
-
-          <Typography fontWeight="bold">
-            {selectedHospital?.name}
-          </Typography>
-
-          <Typography
-            color="text.secondary"
-            mt={1}
-          >
-            {selectedHospital?.address}
-          </Typography>
-
-          <Typography
-            color="primary"
-            mt={1}
-          >
-            📍{" "}
-            {selectedHospital?.distance?.toFixed(
-              2
-            )}{" "}
-            km from your location
-          </Typography>
-
-          <Typography mt={1}>
-            {doctor}
-          </Typography>
-
-          <Typography mt={1}>
-            {date} at {time}
-          </Typography>
-
-          <Button
-            variant="contained"
-            sx={{
-              mt: 4,
-              px: 5,
-              py: 1.5,
-              borderRadius: 3,
-              fontWeight: "bold",
-            }}
-            onClick={() =>
-              router.push(
-                "/patientdash"
-              )
-            }
-          >
-            Go to Dashboard
-          </Button>
-        </Paper>
+        </Stack>
       </Box>
     );
   }
@@ -661,604 +932,1110 @@ export default function Appointments() {
   return (
     <Box
       sx={{
+        display: "flex",
         minHeight: "100vh",
-        bgcolor: "#F5F8FC",
-        p: {
-          xs: 2,
-          md: 4,
-        },
+        bgcolor: "#F4F7FB",
       }}
     >
-      <Paper
+      {/* SIDEBAR */}
+
+      <Drawer
+        variant={isMobile ? "temporary" : "permanent"}
+        open={isMobile ? mobileOpen : true}
+        onClose={() => setMobileOpen(false)}
         sx={{
-          maxWidth: 1200,
-          mx: "auto",
-          p: {
-            xs: 3,
-            md: 5,
+          width: isMobile ? undefined : DRAWER_WIDTH,
+          flexShrink: 0,
+
+          "& .MuiDrawer-paper": {
+            width: DRAWER_WIDTH,
+            boxSizing: "border-box",
+            border: "none",
+            bgcolor: "#101B32",
           },
-          borderRadius: 5,
-          boxShadow: 3,
         }}
       >
-        {/* =================================================
-            HEADER
-        ================================================= */}
+        {drawerContent}
+      </Drawer>
 
-        <Box
-          display="flex"
-          justifyContent="space-between"
-          alignItems="center"
-          flexWrap="wrap"
-          gap={2}
-        >
-          <Box>
-            <Typography
-              variant="h4"
-              fontWeight="bold"
-              color="primary"
-            >
-              🏥 Book Appointment
-            </Typography>
+      {/* MAIN CONTENT */}
 
-            <Typography
-              color="text.secondary"
-              mt={1}
-            >
-              Find a nearby hospital and
-              book your medical consultation.
-            </Typography>
-          </Box>
+      <Box
+        component="main"
+        sx={{
+          flexGrow: 1,
+          minWidth: 0,
+        }}
+      >
+        {/* TOP NAVIGATION */}
 
-          <Chip
-            icon={
-              <MedicalServicesIcon />
-            }
-            label={specialist}
-            color="primary"
-            sx={{
-              fontWeight: "bold",
-              px: 1,
-            }}
-          />
-        </Box>
-
-        <Divider sx={{ my: 4 }} />
-
-        {/* =================================================
-            LOCATION
-        ================================================= */}
-
-        <Paper
-          variant="outlined"
+        <AppBar
+          position="sticky"
+          elevation={0}
           sx={{
-            p: 3,
-            borderRadius: 4,
-            mb: 4,
+            bgcolor: "rgba(255,255,255,0.97)",
+            color: "#172B4D",
+            borderBottom: "1px solid #E5EAF2",
+            backdropFilter: "blur(12px)",
           }}
         >
-          <Box
-            display="flex"
-            alignItems="center"
-            gap={1}
+          <Toolbar
+            sx={{
+              minHeight: "76px !important",
+              px: { xs: 2, md: 4 },
+              justifyContent: "space-between",
+            }}
           >
-            <LocationOnIcon color="error" />
-
-            <Typography
-              variant="h6"
-              fontWeight="bold"
+            <Box
+              display="flex"
+              alignItems="center"
+              gap={1.5}
             >
-              Your Current Location
-            </Typography>
-          </Box>
-
-          {latitude && longitude ? (
-            <>
-              <Alert
-                severity="success"
-                sx={{ mt: 2 }}
-              >
-                Location detected
-                successfully.
-              </Alert>
-
-              <Box
-                sx={{
-                  display: "grid",
-                  gridTemplateColumns: {
-                    xs: "1fr",
-                    sm: "1fr 1fr",
-                  },
-                  gap: 2,
-                  mt: 2,
-                }}
-              >
-                <Typography
-                  color="text.secondary"
+              {isMobile && (
+                <IconButton
+                  onClick={() => setMobileOpen(true)}
                 >
-                  Latitude:{" "}
-                  <strong>
-                    {latitude.toFixed(6)}
-                  </strong>
+                  <MenuIcon />
+                </IconButton>
+              )}
+
+              <Box>
+                <Typography fontSize={20} fontWeight={800}>
+                  Appointment Management
                 </Typography>
 
-                <Typography
-                  color="text.secondary"
-                >
-                  Longitude:{" "}
-                  <strong>
-                    {longitude.toFixed(6)}
-                  </strong>
+                <Typography fontSize={12} color="#94A3B8">
+                  CareBridge / Appointments
                 </Typography>
               </Box>
-            </>
-          ) : (
-            <Alert
-              severity="warning"
-              sx={{ mt: 2 }}
-            >
-              {locationError ||
-                "Location unavailable."}
-            </Alert>
-          )}
-        </Paper>
+            </Box>
 
-        {/* =================================================
-            HOSPITALS
-        ================================================= */}
+            <Box display="flex" alignItems="center" gap={1}>
+              <Tooltip title="Refresh appointments">
+                <span>
+                  <IconButton
+                    onClick={() => fetchAppointments(false)}
+                    disabled={refreshing}
+                  >
+                    {refreshing ? (
+                      <CircularProgress size={22} />
+                    ) : (
+                      <Refresh />
+                    )}
+                  </IconButton>
+                </span>
+              </Tooltip>
+
+              <Avatar sx={{ bgcolor: "#2563EB" }}>
+                A
+              </Avatar>
+            </Box>
+          </Toolbar>
+        </AppBar>
+
+        {/* PAGE CONTENT */}
 
         <Box
-          display="flex"
-          alignItems="center"
-          gap={1}
-          mb={1}
+          sx={{
+            width: "100%",
+            maxWidth: 1700,
+            mx: "auto",
+            p: {
+              xs: 2,
+              sm: 3,
+              lg: 4,
+            },
+            boxSizing: "border-box",
+          }}
         >
-          <LocalHospitalIcon color="primary" />
+          {/* PAGE HEADER */}
 
-          <Typography
-            variant="h5"
-            fontWeight="bold"
-          >
-            Nearby Hospitals
-          </Typography>
-        </Box>
-
-        <Typography
-          color="text.secondary"
-          mb={3}
-        >
-          Hospitals are sorted from nearest
-          to farthest from your current
-          location.
-        </Typography>
-
-        {/* SEARCH STATUS */}
-
-        {hospitalLoading ? (
           <Box
-            textAlign="center"
-            py={5}
+            display="flex"
+            justifyContent="space-between"
+            alignItems="center"
+            flexWrap="wrap"
+            gap={2}
+            mb={4}
           >
-            <CircularProgress />
+            <Box>
+              <Typography
+                variant="h5"
+                fontWeight={800}
+                color="#172B4D"
+              >
+                Appointment Directory
+              </Typography>
 
-            <Typography
-              mt={2}
-              color="text.secondary"
-            >
-              Finding nearby hospitals...
-            </Typography>
+              <Typography
+                fontSize={14}
+                color="#64748B"
+                mt={0.8}
+              >
+                Monitor, manage and coordinate patient appointments.
+              </Typography>
+            </Box>
 
-            <Typography
-              mt={1}
-              fontSize={13}
-              color="text.secondary"
-            >
-              Searching within 10 km,
-              then 20 km and 50 km if
-              necessary.
-            </Typography>
-          </Box>
-        ) : hospitals.length === 0 ? (
-          <Alert severity="info">
-            {locationError ||
-              "No hospitals were found within 50 km of your current location."}
-          </Alert>
-        ) : (
-          <>
-            <Alert
-              severity="success"
+            <Button
+              variant="outlined"
+              startIcon={
+                refreshing ? (
+                  <CircularProgress size={16} />
+                ) : (
+                  <Refresh />
+                )
+              }
+              onClick={() => fetchAppointments(false)}
+              disabled={refreshing}
               sx={{
-                mb: 3,
+                height: 40,
+                px: 2,
+                borderRadius: 2,
+                textTransform: "none",
+                fontWeight: 700,
               }}
             >
-              Found {hospitals.length} nearby
-              hospital
-              {hospitals.length > 1
-                ? "s"
-                : ""}.
-            </Alert>
+              Refresh
+            </Button>
+          </Box>
 
-            {/* HOSPITAL GRID */}
+          {/* ERROR */}
+
+          {error && (
+            <Alert
+              severity="error"
+              sx={{ mb: 3 }}
+              action={
+                <Button
+                  color="inherit"
+                  size="small"
+                  onClick={() => fetchAppointments(true)}
+                >
+                  Retry
+                </Button>
+              }
+            >
+              {error}
+            </Alert>
+          )}
+
+          {/* STATISTICS */}
+
+          <Box mb={4}>
+            <SectionTitle
+              title="Appointment Overview"
+              subtitle="Summary of appointment activity"
+            />
 
             <Box
               sx={{
                 display: "grid",
                 gridTemplateColumns: {
                   xs: "1fr",
-                  md: "1fr 1fr",
+                  sm: "repeat(2, 1fr)",
+                  md: "repeat(3, 1fr)",
+                  xl: "repeat(5, 1fr)",
                 },
-                gap: 2,
+                gap: 2.5,
               }}
             >
-              {hospitals.map(
-                (hospital) => {
-                  const selected =
-                    selectedHospital?.id ===
-                    hospital.id;
+              <StatCard
+                title="Total Appointments"
+                value={statistics.totalAppointments}
+                subtitle="All booking records"
+                icon={<CalendarMonth />}
+                color="#2563EB"
+                bg="#DBEAFE"
+              />
 
-                  return (
-                    <Paper
-                      key={hospital.id}
-                      variant="outlined"
-                      sx={{
-                        p: 3,
-                        borderRadius: 4,
-                        cursor: "pointer",
-                        border: selected
-                          ? "2px solid #1976d2"
-                          : "1px solid #ddd",
-                        bgcolor: selected
-                          ? "#F0F7FF"
-                          : "white",
-                        transition:
-                          "0.2s",
+              <StatCard
+                title="Pending"
+                value={statistics.pendingAppointments}
+                subtitle="Awaiting confirmation"
+                icon={<PendingActions />}
+                color="#D97706"
+                bg="#FEF3C7"
+              />
 
-                        "&:hover": {
-                          boxShadow: 3,
-                          transform:
-                            "translateY(-2px)",
-                        },
-                      }}
-                      onClick={() =>
-                        handleHospitalSelect(
-                          hospital
-                        )
-                      }
-                    >
-                      <Box
-                        display="flex"
-                        justifyContent="space-between"
-                        alignItems="flex-start"
-                        gap={2}
-                      >
-                        <Box>
-                          <Typography
-                            variant="h6"
-                            fontWeight="bold"
-                          >
-                            🏥{" "}
-                            {hospital.name}
-                          </Typography>
+              <StatCard
+                title="Confirmed"
+                value={statistics.confirmedAppointments}
+                subtitle="Approved bookings"
+                icon={<EventAvailable />}
+                color="#059669"
+                bg="#D1FAE5"
+              />
 
-                          <Typography
-                            color="text.secondary"
-                            mt={1}
-                          >
-                            📍{" "}
-                            {hospital.address ||
-                              "Address unavailable"}
-                          </Typography>
+              <StatCard
+                title="Completed"
+                value={statistics.completedAppointments}
+                subtitle="Completed consultations"
+                icon={<CheckCircle />}
+                color="#2563EB"
+                bg="#DBEAFE"
+              />
 
-                          <Typography
-                            mt={1}
-                            color="primary"
-                            fontWeight="bold"
-                          >
-                            📏{" "}
-                            {Number(
-                              hospital.distance
-                            ).toFixed(2)}{" "}
-                            km away
-                          </Typography>
-
-                          {hospital.phone && (
-                            <Typography
-                              mt={1}
-                              color="text.secondary"
-                            >
-                              ☎{" "}
-                              {hospital.phone}
-                            </Typography>
-                          )}
-                        </Box>
-
-                        {selected && (
-                          <CheckCircleIcon
-                            color="primary"
-                          />
-                        )}
-                      </Box>
-
-                      <Button
-                        variant={
-                          selected
-                            ? "contained"
-                            : "outlined"
-                        }
-                        fullWidth
-                        sx={{
-                          mt: 2,
-                          borderRadius: 2,
-                        }}
-                      >
-                        {selected
-                          ? "✓ Selected"
-                          : "Select Hospital"}
-                      </Button>
-                    </Paper>
-                  );
-                }
-              )}
+              <StatCard
+                title="Cancelled"
+                value={statistics.cancelledAppointments}
+                subtitle="Cancelled bookings"
+                icon={<Cancel />}
+                color="#DC2626"
+                bg="#FEE2E2"
+              />
             </Box>
-          </>
-        )}
+          </Box>
 
-        {/* =================================================
-            APPOINTMENT FORM
-        ================================================= */}
+          {/* APPOINTMENT TABLE */}
 
-        {selectedHospital && (
-          <>
-            <Divider
-              sx={{
-                my: 4,
-              }}
-            />
+          <Card
+            elevation={0}
+            sx={{
+              border: "1px solid #E5EAF2",
+              borderRadius: 3,
+              bgcolor: "#FFFFFF",
+              boxShadow: "0 4px 16px rgba(15,23,42,0.04)",
+            }}
+          >
+            {/* TABLE HEADER */}
 
-            <Typography
-              variant="h5"
-              fontWeight="bold"
-              mb={3}
+            <Box
+              p={{ xs: 2, md: 3 }}
+              display="flex"
+              justifyContent="space-between"
+              alignItems="center"
+              flexWrap="wrap"
+              gap={2}
             >
-              📅 Appointment Details
-            </Typography>
-
-            <Paper
-              variant="outlined"
-              sx={{
-                p: 3,
-                borderRadius: 4,
-              }}
-            >
-              {/* SELECTED HOSPITAL */}
-
-              <Box
-                sx={{
-                  p: 2,
-                  mb: 3,
-                  borderRadius: 3,
-                  bgcolor: "#F0F7FF",
-                }}
-              >
+              <Box>
                 <Typography
-                  fontWeight="bold"
+                  fontSize={19}
+                  fontWeight={800}
+                  color="#172B4D"
                 >
-                  Selected Hospital
+                  All Appointments
                 </Typography>
 
                 <Typography
-                  color="primary"
-                  variant="h6"
+                  fontSize={13}
+                  color="#64748B"
                   mt={0.5}
                 >
-                  🏥{" "}
-                  {selectedHospital.name}
-                </Typography>
-
-                <Typography
-                  color="text.secondary"
-                  mt={0.5}
-                >
-                  {selectedHospital.address}
-                </Typography>
-
-                <Typography
-                  color="primary"
-                  mt={0.5}
-                  fontWeight="bold"
-                >
-                  📍{" "}
-                  {Number(
-                    selectedHospital.distance
-                  ).toFixed(2)}{" "}
-                  km from your location
+                  Search, filter and manage appointment records.
                 </Typography>
               </Box>
 
-              {/* FORM GRID */}
-
-              <Box
+              <Chip
+                label={`${filteredAppointments.length} Records`}
+                color="primary"
+                variant="outlined"
                 sx={{
-                  display: "grid",
-                  gridTemplateColumns: {
-                    xs: "1fr",
-                    md: "1fr 1fr",
-                  },
-                  gap: 3,
+                  fontWeight: 700,
+                  bgcolor: "#EFF6FF",
                 }}
-              >
-                {/* SPECIALIST */}
+              />
+            </Box>
 
-                <TextField
-                  label="Specialist"
-                  value={specialist}
-                  disabled
-                  fullWidth
-                />
+            <Divider />
 
-                {/* DOCTOR */}
+            {/* FILTER TOOLBAR */}
 
-                <TextField
-                  select
-                  label="Select Doctor"
-                  value={doctor}
-                  onChange={(e) =>
-                    setDoctor(
-                      e.target.value
-                    )
-                  }
-                  fullWidth
-                >
-                  <MenuItem value="">
-                    Select Doctor
-                  </MenuItem>
-
-                  <MenuItem value="Dr. Arun Kumar">
-                    Dr. Arun Kumar
-                  </MenuItem>
-
-                  <MenuItem value="Dr. Priya Sharma">
-                    Dr. Priya Sharma
-                  </MenuItem>
-
-                  <MenuItem value="Dr. Rahul">
-                    Dr. Rahul
-                  </MenuItem>
-
-                  <MenuItem value="Dr. Meena">
-                    Dr. Meena
-                  </MenuItem>
-                </TextField>
-
-                {/* DATE */}
-
-                <TextField
-                  label="Appointment Date"
-                  type="date"
-                  value={date}
-                  onChange={(e) =>
-                    setDate(
-                      e.target.value
-                    )
-                  }
-                  InputLabelProps={{
-                    shrink: true,
-                  }}
-                  inputProps={{
-                    min: new Date()
-                      .toISOString()
-                      .split("T")[0],
-                  }}
-                  fullWidth
-                />
-
-                {/* TIME */}
-
-                <TextField
-                  select
-                  label="Appointment Time"
-                  value={time}
-                  onChange={(e) =>
-                    setTime(
-                      e.target.value
-                    )
-                  }
-                  fullWidth
-                >
-                  <MenuItem value="">
-                    Select Time
-                  </MenuItem>
-
-                  <MenuItem value="09:00 AM">
-                    09:00 AM
-                  </MenuItem>
-
-                  <MenuItem value="10:00 AM">
-                    10:00 AM
-                  </MenuItem>
-
-                  <MenuItem value="11:00 AM">
-                    11:00 AM
-                  </MenuItem>
-
-                  <MenuItem value="02:00 PM">
-                    02:00 PM
-                  </MenuItem>
-
-                  <MenuItem value="03:00 PM">
-                    03:00 PM
-                  </MenuItem>
-
-                  <MenuItem value="04:00 PM">
-                    04:00 PM
-                  </MenuItem>
-
-                  <MenuItem value="05:00 PM">
-                    05:00 PM
-                  </MenuItem>
-                </TextField>
-              </Box>
-
-              {/* REASON */}
-
+            <Box
+              sx={{
+                p: { xs: 2, md: 3 },
+                display: "grid",
+                gridTemplateColumns: {
+                  xs: "1fr",
+                  sm: "repeat(2, minmax(0, 1fr))",
+                  lg: "minmax(220px, 2fr) repeat(3, minmax(130px, 1fr)) auto",
+                },
+                gap: 1.5,
+                alignItems: "center",
+              }}
+            >
               <TextField
-                label="Reason for Appointment"
-                placeholder="Describe your symptoms or reason for consultation"
-                value={reason}
-                onChange={(e) =>
-                  setReason(
-                    e.target.value
-                  )
-                }
-                multiline
-                rows={4}
                 fullWidth
-                sx={{
-                  mt: 3,
+                size="small"
+                placeholder="Search patient, doctor or ID"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                InputProps={{
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <Search color="action" />
+                    </InputAdornment>
+                  ),
                 }}
               />
 
-              {/* CONFIRM */}
+              <TextField
+                select
+                fullWidth
+                size="small"
+                label="Status"
+                value={statusFilter}
+                onChange={(e) =>
+                  setStatusFilter(e.target.value)
+                }
+              >
+                <MenuItem value="All">All Statuses</MenuItem>
+                <MenuItem value="Pending">Pending</MenuItem>
+                <MenuItem value="Confirmed">Confirmed</MenuItem>
+                <MenuItem value="Completed">Completed</MenuItem>
+                <MenuItem value="Cancelled">Cancelled</MenuItem>
+              </TextField>
 
+              <TextField
+                select
+                fullWidth
+                size="small"
+                label="Specialist"
+                value={specialistFilter}
+                onChange={(e) =>
+                  setSpecialistFilter(e.target.value)
+                }
+              >
+                <MenuItem value="All">All Specialists</MenuItem>
+
+                {specialists.map((specialist) => (
+                  <MenuItem
+                    key={specialist}
+                    value={specialist}
+                  >
+                    {specialist}
+                  </MenuItem>
+                ))}
+              </TextField>
+
+              <TextField
+                fullWidth
+                size="small"
+                type="date"
+                label="Appointment Date"
+                value={dateFilter}
+                onChange={(e) =>
+                  setDateFilter(e.target.value)
+                }
+                InputLabelProps={{
+                  shrink: true,
+                }}
+              />
+
+              <Button
+                variant="outlined"
+                startIcon={<FilterList />}
+                onClick={() => {
+                  setSearch("");
+                  setStatusFilter("All");
+                  setSpecialistFilter("All");
+                  setDateFilter("");
+                }}
+                sx={{
+                  height: 40,
+                  px: 2,
+                  borderRadius: 2,
+                  textTransform: "none",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Clear
+              </Button>
+            </Box>
+
+            {/* RESULT COUNT */}
+
+            <Box
+              px={{ xs: 2, md: 3 }}
+              pb={2}
+            >
+              <Typography
+                fontSize={12}
+                color="#64748B"
+              >
+                Showing{" "}
+                <strong>{filteredAppointments.length}</strong>{" "}
+                of <strong>{appointments.length}</strong>{" "}
+                appointments
+              </Typography>
+            </Box>
+
+            {/* APPOINTMENT TABLE */}
+
+            <TableContainer
+              sx={{
+                width: "100%",
+                px: { xs: 1, md: 3 },
+                pb: 3,
+                overflowX: "auto",
+
+                "&::-webkit-scrollbar": {
+                  height: 7,
+                },
+
+                "&::-webkit-scrollbar-thumb": {
+                  bgcolor: "#CBD5E1",
+                  borderRadius: 10,
+                },
+              }}
+            >
+              <Table
+                sx={{
+                  minWidth: 1050,
+
+                  "& .MuiTableCell-root": {
+                    borderColor: "#EDF1F6",
+                    px: 2,
+                    py: 2,
+                    fontSize: 12,
+                    whiteSpace: "nowrap",
+                  },
+
+                  "& .MuiTableHead-root .MuiTableCell-root": {
+                    bgcolor: "#F1F5F9",
+                    color: "#475569",
+                    fontWeight: 800,
+                  },
+
+                  "& .MuiTableBody-root .MuiTableRow-root:hover": {
+                    bgcolor: "#F8FAFC",
+                  },
+                }}
+              >
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Appointment</TableCell>
+                    <TableCell>Patient</TableCell>
+                    <TableCell>Doctor</TableCell>
+                    <TableCell>Specialist</TableCell>
+                    <TableCell>Hospital</TableCell>
+                    <TableCell>Schedule</TableCell>
+                    <TableCell>Status</TableCell>
+                    <TableCell align="center">Actions</TableCell>
+                  </TableRow>
+                </TableHead>
+
+                <TableBody>
+                  {filteredAppointments.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={8} align="center">
+                        <Box py={7}>
+                          <CalendarMonth
+                            sx={{
+                              fontSize: 48,
+                              color: "#CBD5E1",
+                              mb: 1,
+                            }}
+                          />
+
+                          <Typography
+                            fontWeight={700}
+                            color="#475569"
+                          >
+                            No appointments found
+                          </Typography>
+
+                          <Typography
+                            fontSize={12}
+                            color="#94A3B8"
+                            mt={0.5}
+                          >
+                            Try changing your search or filters.
+                          </Typography>
+                        </Box>
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    filteredAppointments.map((appointment) => {
+                      const patientName =
+                        appointment.patientName ||
+                        appointment.patient?.name ||
+                        "Patient details unavailable";
+
+                      const patientId =
+                        appointment.patientId ||
+                        appointment.patient?.patientId ||
+                        "—";
+
+                      return (
+                        <TableRow
+                          hover
+                          key={appointment._id}
+                        >
+                          {/* APPOINTMENT */}
+
+                          <TableCell>
+                            <Typography
+                              fontWeight={800}
+                              color="#2563EB"
+                              fontSize={12}
+                            >
+                              {String(appointment._id)
+                                .slice(-8)
+                                .toUpperCase()}
+                            </Typography>
+
+                            <Typography
+                              fontSize={11}
+                              color="#94A3B8"
+                              mt={0.5}
+                            >
+                              {appointment.disease || "Consultation"}
+                            </Typography>
+                          </TableCell>
+
+                          {/* PATIENT */}
+
+                          <TableCell>
+                            <Box
+                              display="flex"
+                              alignItems="center"
+                              gap={1.2}
+                            >
+                              <Avatar
+                                sx={{
+                                  width: 36,
+                                  height: 36,
+                                  bgcolor: "#DBEAFE",
+                                  color: "#2563EB",
+                                  fontSize: 13,
+                                  fontWeight: 700,
+                                }}
+                              >
+                                {getInitial(patientName)}
+                              </Avatar>
+
+                              <Box sx={{ minWidth: 0 }}>
+                                <Typography
+                                  fontSize={12}
+                                  fontWeight={700}
+                                  color="#172B4D"
+                                >
+                                  {patientName}
+                                </Typography>
+
+                                <Typography
+                                  fontSize={11}
+                                  color="#94A3B8"
+                                >
+                                  {patientId}
+                                </Typography>
+                              </Box>
+                            </Box>
+                          </TableCell>
+
+                          {/* DOCTOR */}
+
+                          <TableCell>
+                            <Typography
+                              fontSize={12}
+                              fontWeight={700}
+                              color="#334155"
+                            >
+                              {appointment.doctor?.name ||
+                                "Not assigned"}
+                            </Typography>
+
+                            <Typography
+                              fontSize={11}
+                              color="#94A3B8"
+                            >
+                              {appointment.doctor?.doctorId || "—"}
+                            </Typography>
+                          </TableCell>
+
+                          {/* SPECIALIST */}
+
+                          <TableCell>
+                            {appointment.specialist || "—"}
+                          </TableCell>
+
+                          {/* HOSPITAL */}
+
+                          <TableCell>
+                            <Typography
+                              fontSize={12}
+                              maxWidth={180}
+                              sx={{
+                                whiteSpace: "normal",
+                                lineHeight: 1.5,
+                              }}
+                            >
+                              {getHospitalName(
+                                appointment.hospital
+                              )}
+                            </Typography>
+                          </TableCell>
+
+                          {/* SCHEDULE */}
+
+                          <TableCell>
+                            <Typography
+                              fontWeight={700}
+                              fontSize={12}
+                            >
+                              {formatDate(
+                                appointment.appointmentDate
+                              )}
+                            </Typography>
+
+                            <Box
+                              display="flex"
+                              alignItems="center"
+                              gap={0.5}
+                              mt={0.5}
+                            >
+                              <AccessTime
+                                sx={{
+                                  fontSize: 13,
+                                  color: "#94A3B8",
+                                }}
+                              />
+
+                              <Typography
+                                fontSize={11}
+                                color="#64748B"
+                              >
+                                {appointment.appointmentTime || "—"}
+                              </Typography>
+                            </Box>
+                          </TableCell>
+
+                          {/* STATUS */}
+
+                          <TableCell>
+                            <StatusBadge
+                              status={appointment.status}
+                            />
+                          </TableCell>
+
+                          {/* ACTIONS */}
+
+                          <TableCell align="center">
+                            <Stack
+                              direction="row"
+                              spacing={0.5}
+                              justifyContent="center"
+                            >
+                              <Tooltip title="View appointment">
+                                <IconButton
+                                  size="small"
+                                  color="primary"
+                                  onClick={() =>
+                                    handleView(appointment)
+                                  }
+                                >
+                                  <Visibility fontSize="small" />
+                                </IconButton>
+                              </Tooltip>
+
+                              <Tooltip title="Assign doctor">
+                                <IconButton
+                                  size="small"
+                                  color="success"
+                                  onClick={() =>
+                                    handleAssign(appointment)
+                                  }
+                                >
+                                  <AssignmentInd fontSize="small" />
+                                </IconButton>
+                              </Tooltip>
+                            </Stack>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
+                  )}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          </Card>
+
+          {/* FOOTER */}
+
+          <Box textAlign="center" mt={5} pb={2}>
+            <Typography fontSize={12} color="#94A3B8">
+              © 2026 CareBridge. Admin Management Portal.
+            </Typography>
+          </Box>
+        </Box>
+      </Box>
+
+      {/* =================================================
+          APPOINTMENT DETAILS DIALOG
+      ================================================= */}
+
+      <Dialog
+        open={detailsOpen}
+        onClose={() => !saving && setDetailsOpen(false)}
+        fullWidth
+        maxWidth="sm"
+      >
+        <DialogTitle
+          sx={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            fontWeight: 800,
+          }}
+        >
+          Appointment Details
+
+          <IconButton
+            onClick={() => setDetailsOpen(false)}
+          >
+            <Close />
+          </IconButton>
+        </DialogTitle>
+
+        <DialogContent dividers>
+          {selectedAppointment && (
+            <Box>
               <Box
                 display="flex"
-                justifyContent="center"
-                mt={4}
+                alignItems="center"
+                gap={2}
+                mb={3}
               >
-                <Button
-                  variant="contained"
-                  size="large"
-                  startIcon={
-                    <CalendarMonthIcon />
-                  }
-                  onClick={handleConfirmAppointment}
+                <Avatar
                   sx={{
-                    px: 6,
-                    py: 1.5,
-                    borderRadius: 3,
-                    fontWeight: "bold",
-                    fontSize: 16,
+                    width: 55,
+                    height: 55,
+                    bgcolor: "#DBEAFE",
+                    color: "#2563EB",
                   }}
                 >
-                  Confirm Appointment
-                </Button>
+                  <CalendarMonth />
+                </Avatar>
+
+                <Box>
+                  <Typography
+                    fontWeight={800}
+                    fontSize={18}
+                    color="#172B4D"
+                  >
+                    Appointment #
+                    {String(selectedAppointment._id)
+                      .slice(-8)
+                      .toUpperCase()}
+                  </Typography>
+
+                  <StatusBadge
+                    status={selectedAppointment.status}
+                  />
+                </Box>
               </Box>
-            </Paper>
-          </>
-        )}
 
-        {/* FOOTER */}
+              <Divider sx={{ mb: 3 }} />
 
-        <Typography
-          textAlign="center"
-          color="text.secondary"
-          fontSize={13}
-          mt={4}
+              <Typography
+                fontWeight={800}
+                mb={2}
+                color="#172B4D"
+              >
+                Patient Information
+              </Typography>
+
+              <Grid container spacing={2.5}>
+                <Grid item xs={12} sm={6}>
+                  <InformationRow
+                    icon={<Person fontSize="small" />}
+                    label="Patient Name"
+                    value={
+                      selectedAppointment.patientName ||
+                      selectedAppointment.patient?.name
+                    }
+                  />
+                </Grid>
+
+                <Grid item xs={12} sm={6}>
+                  <InformationRow
+                    icon={<MedicalInformation fontSize="small" />}
+                    label="Patient ID"
+                    value={
+                      selectedAppointment.patientId ||
+                      selectedAppointment.patient?.patientId
+                    }
+                  />
+                </Grid>
+
+                <Grid item xs={12} sm={6}>
+                  <InformationRow
+                    icon={<Email fontSize="small" />}
+                    label="Email"
+                    value={
+                      selectedAppointment.patient?.email ||
+                      selectedAppointment.patientEmail
+                    }
+                  />
+                </Grid>
+
+                <Grid item xs={12} sm={6}>
+                  <InformationRow
+                    icon={<Phone fontSize="small" />}
+                    label="Phone"
+                    value={
+                      selectedAppointment.patient?.phone
+                    }
+                  />
+                </Grid>
+              </Grid>
+
+              <Divider sx={{ my: 3 }} />
+
+              <Typography
+                fontWeight={800}
+                mb={2}
+                color="#172B4D"
+              >
+                Appointment Information
+              </Typography>
+
+              <Grid container spacing={2.5}>
+                <Grid item xs={12} sm={6}>
+                  <InformationRow
+                    icon={<MedicalServices fontSize="small" />}
+                    label="Doctor"
+                    value={
+                      selectedAppointment.doctor?.name
+                    }
+                  />
+                </Grid>
+
+                <Grid item xs={12} sm={6}>
+                  <InformationRow
+                    icon={<MedicalInformation fontSize="small" />}
+                    label="Specialist"
+                    value={selectedAppointment.specialist}
+                  />
+                </Grid>
+
+                <Grid item xs={12}>
+                  <InformationRow
+                    icon={<LocalHospital fontSize="small" />}
+                    label="Hospital"
+                    value={getHospitalName(
+                      selectedAppointment.hospital
+                    )}
+                  />
+                </Grid>
+
+                <Grid item xs={12} sm={6}>
+                  <InformationRow
+                    icon={<CalendarMonth fontSize="small" />}
+                    label="Appointment Date"
+                    value={formatDate(
+                      selectedAppointment.appointmentDate
+                    )}
+                  />
+                </Grid>
+
+                <Grid item xs={12} sm={6}>
+                  <InformationRow
+                    icon={<AccessTime fontSize="small" />}
+                    label="Appointment Time"
+                    value={
+                      selectedAppointment.appointmentTime
+                    }
+                  />
+                </Grid>
+              </Grid>
+
+              {selectedAppointment.notes && (
+                <Paper
+                  elevation={0}
+                  sx={{
+                    mt: 3,
+                    p: 2,
+                    bgcolor: "#F8FAFC",
+                    border: "1px solid #E5EAF2",
+                    borderRadius: 2,
+                  }}
+                >
+                  <Typography
+                    fontWeight={800}
+                    mb={1}
+                  >
+                    Notes
+                  </Typography>
+
+                  <Typography
+                    fontSize={13}
+                    color="#64748B"
+                  >
+                    {selectedAppointment.notes}
+                  </Typography>
+                </Paper>
+              )}
+            </Box>
+          )}
+        </DialogContent>
+
+        <DialogActions
+          sx={{
+            p: 2.5,
+            flexWrap: "wrap",
+            gap: 1,
+          }}
         >
-         Location is used only to
-          suggest nearby hospitals.
-        </Typography>
-      </Paper>
+          {selectedAppointment?.status === "Pending" && (
+            <Button
+              variant="contained"
+              color="success"
+              disabled={saving}
+              onClick={() =>
+                updateStatus(
+                  selectedAppointment,
+                  "Confirmed"
+                )
+              }
+            >
+              Confirm Appointment
+            </Button>
+          )}
+
+          {selectedAppointment?.status === "Confirmed" && (
+            <Button
+              variant="contained"
+              color="primary"
+              disabled={saving}
+              onClick={() =>
+                updateStatus(
+                  selectedAppointment,
+                  "Completed"
+                )
+              }
+            >
+              Mark Completed
+            </Button>
+          )}
+
+          {["Pending", "Confirmed"].includes(
+            selectedAppointment?.status
+          ) && (
+            <Button
+              variant="outlined"
+              color="error"
+              disabled={saving}
+              onClick={() =>
+                updateStatus(
+                  selectedAppointment,
+                  "Cancelled"
+                )
+              }
+            >
+              Cancel Appointment
+            </Button>
+          )}
+
+          <Button
+            color="inherit"
+            onClick={() => setDetailsOpen(false)}
+            disabled={saving}
+          >
+            Close
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* =================================================
+          ASSIGN DOCTOR DIALOG
+      ================================================= */}
+
+      <Dialog
+        open={assignOpen}
+        onClose={() => !saving && setAssignOpen(false)}
+        fullWidth
+        maxWidth="xs"
+      >
+        <DialogTitle
+          sx={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            fontWeight: 800,
+          }}
+        >
+          Assign Doctor
+
+          <IconButton
+            onClick={() => setAssignOpen(false)}
+          >
+            <Close />
+          </IconButton>
+        </DialogTitle>
+
+        <DialogContent dividers>
+          <Typography
+            fontSize={13}
+            color="#64748B"
+            mb={2}
+          >
+            Select a doctor to assign to this appointment.
+          </Typography>
+
+          <TextField
+            select
+            fullWidth
+            label="Select Doctor"
+            value={selectedDoctor}
+            onChange={(e) =>
+              setSelectedDoctor(e.target.value)
+            }
+          >
+            {doctors.map((doctor) => (
+              <MenuItem
+                key={doctor.doctorId}
+                value={doctor.doctorId}
+              >
+                {doctor.name} — {doctor.specialization}
+              </MenuItem>
+            ))}
+          </TextField>
+
+          {doctors.length === 0 && (
+            <Alert severity="warning" sx={{ mt: 2 }}>
+              No active doctors available.
+            </Alert>
+          )}
+        </DialogContent>
+
+        <DialogActions sx={{ p: 2 }}>
+          <Button
+            onClick={() => setAssignOpen(false)}
+            disabled={saving}
+          >
+            Cancel
+          </Button>
+
+          <Button
+            variant="contained"
+            onClick={assignDoctor}
+            disabled={saving || !selectedDoctor}
+          >
+            {saving ? "Saving..." : "Assign Doctor"}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* SNACKBAR */}
+
+      <Snackbar
+        open={snackbar.open}
+        autoHideDuration={3500}
+        onClose={closeSnackbar}
+        anchorOrigin={{
+          vertical: "bottom",
+          horizontal: "right",
+        }}
+      >
+        <Alert
+          severity={snackbar.severity}
+          variant="filled"
+          onClose={closeSnackbar}
+        >
+          {snackbar.message}
+        </Alert>
+      </Snackbar>
     </Box>
   );
 }

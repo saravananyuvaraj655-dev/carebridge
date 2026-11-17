@@ -1,5 +1,6 @@
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/router";
+import axios from "axios";
 
 import {
   Box,
@@ -26,9 +27,13 @@ import {
   TableContainer,
   TableHead,
   TableRow,
-  Paper,
   useMediaQuery,
-  useTheme
+  useTheme,
+  CircularProgress,
+  Alert,
+  Stack,
+  LinearProgress,
+  Tooltip,
 } from "@mui/material";
 
 import {
@@ -42,283 +47,534 @@ import {
   Menu,
   Notifications,
   PersonAdd,
-  TrendingUp,
   EventAvailable,
   PendingActions,
-  ArrowForward
+  ArrowForward,
+  Refresh,
+  WarningAmber,
+  CheckCircle,
+  Cancel,
+  Emergency,
 } from "@mui/icons-material";
 
-const drawerWidth = 250;
+const drawerWidth = 270;
+const API_BASE = "http://localhost:5000";
 
-// Demo statistics
-const statistics = [
-  {
-    title: "Total Patients",
-    value: "1,250",
-    change: "+12%",
-    icon: <People />,
-    color: "#2563EB",
-    background: "#DBEAFE"
-  },
-  {
-    title: "Total Doctors",
-    value: "48",
-    change: "+8%",
-    icon: <MedicalServices />,
-    color: "#059669",
-    background: "#D1FAE5"
-  },
-  {
-    title: "Appointments",
-    value: "856",
-    change: "+15%",
-    icon: <CalendarMonth />,
-    color: "#9333EA",
-    background: "#F3E8FF"
-  },
-  {
-    title: "Pending Appointments",
-    value: "24",
-    change: "Needs attention",
-    icon: <PendingActions />,
-    color: "#EA580C",
-    background: "#FFEDD5"
-  }
-];
+// Default dashboard values
+const emptyStatistics = {
+  totalPatients: 0,
+  totalDoctors: 0,
+  totalAppointments: 0,
+  pendingAppointments: 0,
+  confirmedAppointments: 0,
+  completedAppointments: 0,
+  cancelledAppointments: 0,
+  totalEmergencyCases: 0,
+  criticalCases: 0,
+  highRiskCases: 0,
+};
 
-// Demo appointments
-const appointments = [
-  {
-    id: "APT001",
-    patient: "Arun Kumar",
-    doctor: "Dr. Rajesh",
-    specialist: "Cardiologist",
-    date: "05 Nov 2026",
-    status: "Pending"
-  },
-  {
-    id: "APT002",
-    patient: "Priya Sharma",
-    doctor: "Dr. Meena",
-    specialist: "Dermatologist",
-    date: "06 Nov 2026",
-    status: "Confirmed"
-  },
-  {
-    id: "APT003",
-    patient: "Vijay Kumar",
-    doctor: "Dr. Suresh",
-    specialist: "Neurologist",
-    date: "06 Nov 2026",
-    status: "Completed"
-  },
-  {
-    id: "APT004",
-    patient: "Divya S",
-    doctor: "Dr. Anitha",
-    specialist: "General Physician",
-    date: "07 Nov 2026",
-    status: "Pending"
-  }
-];
+// Date formatter
+const formatDate = (value) => {
+  if (!value) return "—";
 
-// Demo doctors
-const doctors = [
-  {
-    id: "DOC001",
-    name: "Dr. Rajesh",
-    specialization: "Cardiologist",
-    hospital: "City Care Hospital",
-    status: "Available"
-  },
-  {
-    id: "DOC002",
-    name: "Dr. Meena",
-    specialization: "Dermatologist",
-    hospital: "Apollo Hospital",
-    status: "Available"
-  },
-  {
-    id: "DOC003",
-    name: "Dr. Suresh",
-    specialization: "Neurologist",
-    hospital: "KMCH Hospital",
-    status: "Unavailable"
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return "—";
+
+  return date.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+};
+
+// Status colors
+const statusColor = (status) => {
+  switch (String(status || "").toLowerCase()) {
+    case "confirmed":
+    case "completed":
+      return "success";
+    case "pending":
+      return "warning";
+    case "cancelled":
+    case "critical":
+      return "error";
+    case "high":
+      return "warning";
+    default:
+      return "default";
   }
-];
+};
+
+// Reusable statistics card
+function StatCard({
+  title,
+  value,
+  description,
+  icon,
+  color,
+  background,
+}) {
+  return (
+    <Card
+      elevation={0}
+      sx={{
+        height: "100%",
+        borderRadius: 3,
+        border: "1px solid #E5EAF2",
+        boxShadow: "0 4px 16px rgba(15,23,42,0.04)",
+        transition: "all 0.2s ease",
+        "&:hover": {
+          transform: "translateY(-3px)",
+          boxShadow: "0 10px 25px rgba(15,23,42,0.08)",
+        },
+      }}
+    >
+      <CardContent sx={{ p: 3 }}>
+        <Box
+          display="flex"
+          justifyContent="space-between"
+          alignItems="flex-start"
+        >
+          <Box>
+            <Typography
+              fontSize={13}
+              fontWeight={700}
+              color="#64748B"
+            >
+              {title}
+            </Typography>
+
+            <Typography
+              fontSize={34}
+              fontWeight={800}
+              color="#14213D"
+              mt={1.5}
+            >
+              {Number(value || 0).toLocaleString("en-IN")}
+            </Typography>
+
+            <Typography
+              fontSize={12}
+              color="#94A3B8"
+              mt={0.7}
+            >
+              {description}
+            </Typography>
+          </Box>
+
+          <Box
+            sx={{
+              width: 48,
+              height: 48,
+              borderRadius: 2.5,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              color,
+              bgcolor: background,
+            }}
+          >
+            {icon}
+          </Box>
+        </Box>
+      </CardContent>
+    </Card>
+  );
+}
+
+// Reusable analytics chart
+function SimpleBarChart({
+  title,
+  subtitle,
+  data,
+}) {
+  const rows = Array.isArray(data) ? data : [];
+
+  const maxValue = Math.max(
+    1,
+    ...rows.map((item) => Number(item.total || 0))
+  );
+
+  return (
+    <Card
+      elevation={0}
+      sx={{
+        height: "100%",
+        borderRadius: 3,
+        border: "1px solid #E5EAF2",
+        boxShadow: "0 4px 16px rgba(15,23,42,0.04)",
+      }}
+    >
+      <CardContent sx={{ p: 3 }}>
+        <Typography
+          fontSize={16}
+          fontWeight={800}
+          color="#14213D"
+        >
+          {title}
+        </Typography>
+
+        <Typography
+          fontSize={12}
+          color="#94A3B8"
+          mt={0.5}
+          mb={3}
+        >
+          {subtitle}
+        </Typography>
+
+        {rows.length === 0 ? (
+          <Box
+            minHeight={130}
+            display="flex"
+            alignItems="center"
+            justifyContent="center"
+          >
+            <Typography color="#94A3B8" fontSize={13}>
+              No data available yet
+            </Typography>
+          </Box>
+        ) : (
+          <Stack spacing={2.5}>
+            {rows.map((item, index) => (
+              <Box key={index}>
+                <Box
+                  display="flex"
+                  justifyContent="space-between"
+                  mb={0.8}
+                >
+                  <Typography
+                    fontSize={13}
+                    color="#475569"
+                    fontWeight={500}
+                  >
+                    {item._id || "Unknown"}
+                  </Typography>
+
+                  <Typography
+                    fontSize={13}
+                    fontWeight={800}
+                    color="#14213D"
+                  >
+                    {item.total}
+                  </Typography>
+                </Box>
+
+                <LinearProgress
+                  variant="determinate"
+                  value={
+                    (Number(item.total || 0) / maxValue) * 100
+                  }
+                  sx={{
+                    height: 9,
+                    borderRadius: 5,
+                    bgcolor: "#EAF0F8",
+                    "& .MuiLinearProgress-bar": {
+                      borderRadius: 5,
+                      bgcolor: "#2563EB",
+                    },
+                  }}
+                />
+              </Box>
+            ))}
+          </Stack>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+// Reusable section heading
+function SectionHeading({ title, subtitle }) {
+  return (
+    <Box mb={2.5}>
+      <Typography
+        fontSize={20}
+        fontWeight={800}
+        color="#14213D"
+      >
+        {title}
+      </Typography>
+
+      {subtitle && (
+        <Typography
+          fontSize={13}
+          color="#94A3B8"
+          mt={0.5}
+        >
+          {subtitle}
+        </Typography>
+      )}
+    </Box>
+  );
+}
 
 export default function AdminDashboard() {
-
   const router = useRouter();
-
   const theme = useTheme();
 
-  const isMobile = useMediaQuery(theme.breakpoints.down("md"));
+  const isMobile = useMediaQuery(
+    theme.breakpoints.down("md")
+  );
 
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const [activePage, setActivePage] = useState("Dashboard");
 
-  // Navigation items
+  const [statistics, setStatistics] = useState(
+    emptyStatistics
+  );
+
+  const [charts, setCharts] = useState({
+    monthlyAppointments: [],
+    monthlyPatients: [],
+    appointmentStatus: [],
+    doctorSpecializations: [],
+  });
+
+  const [recentActivity, setRecentActivity] = useState({
+    recentPatients: [],
+    recentAppointments: [],
+    recentEmergencies: [],
+  });
+
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
+
+  // Fetch dashboard data from backend
+  const fetchDashboardData = useCallback(
+    async (showLoader = true) => {
+      if (showLoader) {
+        setLoading(true);
+      } else {
+        setRefreshing(true);
+      }
+
+      setError("");
+
+      try {
+        const response = await axios.get(
+          `${API_BASE}/admin/dashboard/stats`
+        );
+
+        const payload = response.data;
+
+        if (!payload.success) {
+          throw new Error(
+            payload.message || "Unable to load dashboard data"
+          );
+        }
+
+        setStatistics({
+          ...emptyStatistics,
+          ...(payload.statistics || {}),
+        });
+
+        setCharts({
+          monthlyAppointments:
+            payload.charts?.monthlyAppointments || [],
+
+          monthlyPatients:
+            payload.charts?.monthlyPatients || [],
+
+          appointmentStatus:
+            payload.charts?.appointmentStatus || [],
+
+          doctorSpecializations:
+            payload.charts?.doctorSpecializations || [],
+        });
+
+        setRecentActivity({
+          recentPatients:
+            payload.recentActivity?.recentPatients || [],
+
+          recentAppointments:
+            payload.recentActivity?.recentAppointments || [],
+
+          recentEmergencies:
+            payload.recentActivity?.recentEmergencies || [],
+        });
+      } catch (err) {
+        console.error("Dashboard error:", err);
+
+        setError(
+          err.response?.data?.message ||
+          err.message ||
+          "Unable to connect to the backend server."
+        );
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    fetchDashboardData();
+  }, [fetchDashboardData]);
+
+  // Sidebar navigation
   const menuItems = [
     {
       title: "Dashboard",
-      icon: <Dashboard />
+      icon: <Dashboard />,
+      route: "/admin/dashboard",
     },
     {
       title: "Doctor Management",
-      icon: <MedicalServices />
+      icon: <MedicalServices />,
+      route: "/Adddoctors",
     },
     {
       title: "Patient Management",
-      icon: <People />
+      icon: <People />,
+      route: "/patientist",
     },
     {
       title: "Appointments",
-      icon: <CalendarMonth />
+      icon: <CalendarMonth />,
+      route: "/appointments",
+    },
+    {
+      title: "Emergency Management",
+      icon: <Emergency />,
+      route: "/emergencies",
     },
     {
       title: "Hospital Management",
-      icon: <LocalHospital />
+      icon: <LocalHospital />,
+      route: "/admin/hospitals",
     },
     {
       title: "Reports & Analytics",
-      icon: <Analytics />
+      icon: <Analytics />,
+      route: "/reports",
+    },
+    {
+      title: "Notifications",
+      icon: <Notifications />,
+      route: "/admin/notifications",
+    },
+     {
+      title: "Settings",
+      icon: <Notifications />,
+      route: "/admin/settings",
     }
   ];
 
-  // Navigation
-  const handleNavigation = (title) => {
-
-    setActivePage(title);
-
+  const handleNavigation = (item) => {
+    setActivePage(item.title);
     setMobileOpen(false);
-
-    const routes = {
-      "Dashboard": "/admin/dashboard",
-      "Doctor Management": "/Adddoctors",
-      "Patient Management": "/admin/patients",
-      "Appointments": "/admin/appointments",
-      "Hospital Management": "/admin/hospitals",
-      "Reports & Analytics": "/admin/reports"
-    };
-
-    if (routes[title]) {
-      router.push(routes[title]);
-    }
+    router.push(item.route);
   };
 
-  // Logout
   const handleLogout = () => {
-
     localStorage.removeItem("user");
     localStorage.removeItem("role");
-
     router.push("/login");
   };
 
-  // Sidebar
+  // Sidebar content
   const drawerContent = (
-
     <Box
       sx={{
         height: "100%",
-        background: "#0F172A",
+        bgcolor: "#101B32",
         color: "white",
         display: "flex",
-        flexDirection: "column"
+        flexDirection: "column",
       }}
     >
-
       {/* Logo */}
-
       <Box
         sx={{
-          p: 3,
+          px: 3,
+          py: 3.5,
           display: "flex",
           alignItems: "center",
-          gap: 1.5
+          gap: 1.5,
         }}
       >
-
         <Box
           sx={{
-            width: 42,
-            height: 42,
-            borderRadius: 2,
-            background: "#2563EB",
+            width: 46,
+            height: 46,
+            borderRadius: 2.5,
+            bgcolor: "#2563EB",
             display: "flex",
             alignItems: "center",
-            justifyContent: "center"
+            justifyContent: "center",
           }}
         >
-          <MedicalServices sx={{ fontSize: 27 }} />
+          <MedicalServices sx={{ fontSize: 28 }} />
         </Box>
 
         <Box>
-          <Typography fontWeight={800} fontSize={19}>
+          <Typography fontWeight={800} fontSize={20}>
             CareBridge
           </Typography>
 
           <Typography
             fontSize={11}
             color="#94A3B8"
-            letterSpacing={1}
+            letterSpacing={1.2}
           >
             ADMIN PORTAL
           </Typography>
         </Box>
-
       </Box>
 
-      <Divider sx={{ borderColor: "#334155" }} />
+      <Divider sx={{ borderColor: "#29364C" }} />
 
       {/* Navigation */}
-
       <Box sx={{ px: 2, pt: 3 }}>
-
         <Typography
           fontSize={11}
-          fontWeight={700}
+          fontWeight={800}
           color="#64748B"
-          sx={{ px: 2, mb: 1.5 }}
+          sx={{ px: 2, mb: 2, letterSpacing: 1 }}
         >
           MAIN MENU
         </Typography>
 
-        <List>
-
+        <List sx={{ p: 0 }}>
           {menuItems.map((item) => (
-
-            <ListItem key={item.title} disablePadding sx={{ mb: 0.7 }}>
-
+            <ListItem
+              key={item.title}
+              disablePadding
+              sx={{ mb: 0.8 }}
+            >
               <ListItemButton
                 selected={activePage === item.title}
-                onClick={() => handleNavigation(item.title)}
+                onClick={() => handleNavigation(item)}
                 sx={{
-                  borderRadius: 2,
-                  py: 1.3,
+                  borderRadius: 2.5,
+                  py: 1.5,
+                  px: 2,
                   color: "#CBD5E1",
 
                   "&.Mui-selected": {
-                    background: "#2563EB",
-                    color: "white"
+                    bgcolor: "#2563EB",
+                    color: "white",
                   },
 
                   "&.Mui-selected:hover": {
-                    background: "#1D4ED8"
+                    bgcolor: "#1D4ED8",
                   },
 
                   "&:hover": {
-                    background: "#1E293B"
-                  }
+                    bgcolor: "#1E2B43",
+                  },
                 }}
               >
-
                 <ListItemIcon
                   sx={{
                     color: "inherit",
-                    minWidth: 40
+                    minWidth: 42,
                   }}
                 >
                   {item.icon}
@@ -328,37 +584,32 @@ export default function AdminDashboard() {
                   primary={item.title}
                   primaryTypographyProps={{
                     fontSize: 13,
-                    fontWeight: 600
+                    fontWeight: 600,
                   }}
                 />
-
               </ListItemButton>
-
             </ListItem>
-
           ))}
-
         </List>
-
       </Box>
 
       <Box sx={{ flexGrow: 1 }} />
 
-      {/* Admin Profile */}
-
-      <Box sx={{ p: 2 }}>
-
-        <Divider sx={{ borderColor: "#334155", mb: 2 }} />
+      {/* Admin profile */}
+      <Box sx={{ p: 2.5 }}>
+        <Divider
+          sx={{
+            borderColor: "#29364C",
+            mb: 2.5,
+          }}
+        />
 
         <Box
-          sx={{
-            display: "flex",
-            alignItems: "center",
-            gap: 1.5,
-            mb: 2
-          }}
+          display="flex"
+          alignItems="center"
+          gap={1.5}
+          mb={2}
         >
-
           <Avatar sx={{ bgcolor: "#2563EB" }}>
             A
           </Avatar>
@@ -372,7 +623,6 @@ export default function AdminDashboard() {
               Administrator
             </Typography>
           </Box>
-
         </Box>
 
         <Button
@@ -383,29 +633,45 @@ export default function AdminDashboard() {
             color: "#FCA5A5",
             justifyContent: "flex-start",
             textTransform: "none",
-            py: 1
+            py: 1.2,
           }}
         >
           Logout
         </Button>
-
       </Box>
-
     </Box>
   );
 
-  return (
+  // Loading screen
+  if (loading) {
+    return (
+      <Box
+        minHeight="100vh"
+        display="flex"
+        alignItems="center"
+        justifyContent="center"
+        bgcolor="#F4F7FB"
+      >
+        <Stack alignItems="center" spacing={2}>
+          <CircularProgress />
 
+          <Typography color="#64748B">
+            Loading CareBridge Dashboard...
+          </Typography>
+        </Stack>
+      </Box>
+    );
+  }
+
+  return (
     <Box
       sx={{
         display: "flex",
         minHeight: "100vh",
-        background: "#F8FAFC"
+        bgcolor: "#F4F7FB",
       }}
     >
-
       {/* Sidebar */}
-
       <Drawer
         variant={isMobile ? "temporary" : "permanent"}
         open={isMobile ? mobileOpen : true}
@@ -417,64 +683,90 @@ export default function AdminDashboard() {
           "& .MuiDrawer-paper": {
             width: drawerWidth,
             boxSizing: "border-box",
-            border: "none"
-          }
+            border: "none",
+            height: "100vh",
+            bgcolor: "#101B32",
+          },
         }}
       >
-
         {drawerContent}
-
       </Drawer>
 
-      {/* Main Content */}
-
+      {/* Main content */}
       <Box
         component="main"
         sx={{
           flexGrow: 1,
-          minWidth: 0
+          minWidth: 0,
         }}
       >
-
-        {/* Navbar */}
-
+        {/* Top navbar */}
         <AppBar
           position="sticky"
           elevation={0}
           sx={{
-            background: "white",
-            color: "#0F172A",
-            borderBottom: "1px solid #E2E8F0"
+            bgcolor: "rgba(255,255,255,0.96)",
+            color: "#14213D",
+            borderBottom: "1px solid #E5EAF2",
+            backdropFilter: "blur(12px)",
           }}
         >
-
-          <Toolbar sx={{ justifyContent: "space-between" }}>
-
-            <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-
+          <Toolbar
+            sx={{
+              minHeight: "76px !important",
+              px: { xs: 2, md: 4 },
+              justifyContent: "space-between",
+            }}
+          >
+            <Box
+              display="flex"
+              alignItems="center"
+              gap={1.5}
+            >
               {isMobile && (
-
-                <IconButton onClick={() => setMobileOpen(true)}>
+                <IconButton
+                  onClick={() => setMobileOpen(true)}
+                >
                   <Menu />
                 </IconButton>
-
               )}
 
               <Box>
-
-                <Typography fontSize={19} fontWeight={800}>
+                <Typography
+                  fontSize={20}
+                  fontWeight={800}
+                >
                   Admin Dashboard
                 </Typography>
 
-                <Typography fontSize={11} color="#64748B">
+                <Typography
+                  fontSize={12}
+                  color="#94A3B8"
+                >
                   CareBridge / Overview
                 </Typography>
-
               </Box>
-
             </Box>
 
-            <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
+            <Box
+              display="flex"
+              alignItems="center"
+              gap={1.5}
+            >
+              <Tooltip title="Refresh dashboard">
+                <span>
+                  <IconButton
+                    onClick={() => fetchDashboardData(false)}
+                    disabled={refreshing}
+                  >
+                    {refreshing ? (
+                      <CircularProgress size={22} />
+                    ) : (
+                      <Refresh />
+                    )}
+                  </IconButton>
+                </span>
+              </Tooltip>
 
               <IconButton>
                 <Notifications />
@@ -483,42 +775,53 @@ export default function AdminDashboard() {
               <Avatar
                 sx={{
                   bgcolor: "#2563EB",
-                  width: 37,
-                  height: 37
+                  width: 40,
+                  height: 40,
+                  fontWeight: 700,
                 }}
               >
                 A
               </Avatar>
-
             </Box>
-
           </Toolbar>
-
         </AppBar>
 
-        {/* Dashboard Body */}
+        {/* Dashboard body */}
+        <Box
+          sx={{
+            p: { xs: 2, sm: 3, lg: 4 },
+            maxWidth: 1600,
+            mx: "auto",
+            width: "100%",
 
-        <Box sx={{ p: { xs: 2, md: 4 } }}>
+            "& .MuiTableCell-root": {
+              borderColor: "#EDF1F6",
+              py: 1.8,
+              fontSize: 13,
+              whiteSpace: "nowrap",
+            },
 
-          {/* Welcome Section */}
-
+            "& .MuiTableHead-root .MuiTableCell-root": {
+              color: "#475569",
+              fontWeight: 800,
+              bgcolor: "#F4F7FB",
+            },
+          }}
+        >
+          {/* Welcome section */}
           <Box
-            sx={{
-              mb: 4,
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              flexWrap: "wrap",
-              gap: 2
-            }}
+            mb={4}
+            display="flex"
+            justifyContent="space-between"
+            alignItems="center"
+            flexWrap="wrap"
+            gap={2}
           >
-
             <Box>
-
               <Typography
                 variant="h5"
                 fontWeight={800}
-                color="#0F172A"
+                color="#14213D"
               >
                 Welcome back, Admin 👋
               </Typography>
@@ -530,7 +833,6 @@ export default function AdminDashboard() {
               >
                 Here's what's happening with CareBridge today.
               </Typography>
-
             </Box>
 
             <Chip
@@ -539,149 +841,257 @@ export default function AdminDashboard() {
               variant="outlined"
               sx={{
                 fontWeight: 700,
-                background: "#F0FDF4"
+                bgcolor: "#F0FDF4",
+                px: 1,
               }}
             />
-
           </Box>
 
-          {/* Statistics Cards */}
+          {/* Error message */}
+          {error && (
+            <Alert
+              severity="error"
+              sx={{ mb: 3 }}
+              action={
+                <Button
+                  color="inherit"
+                  size="small"
+                  onClick={() => fetchDashboardData(true)}
+                >
+                  Retry
+                </Button>
+              }
+            >
+              {error}
+            </Alert>
+          )}
+
+          {/* Main statistics */}
+          <SectionHeading
+            title="Platform Overview"
+            subtitle="Key statistics from your CareBridge system"
+          />
 
           <Grid container spacing={2.5}>
+            <Grid item xs={12} sm={6} xl={3}>
+              <StatCard
+                title="Total Patients"
+                value={statistics.totalPatients}
+                description="Registered patients"
+                icon={<People />}
+                color="#2563EB"
+                background="#DBEAFE"
+              />
+            </Grid>
 
-            {statistics.map((item, index) => (
+            <Grid item xs={12} sm={6} xl={3}>
+              <StatCard
+                title="Total Doctors"
+                value={statistics.totalDoctors}
+                description="Registered doctors"
+                icon={<MedicalServices />}
+                color="#059669"
+                background="#D1FAE5"
+              />
+            </Grid>
 
-              <Grid item xs={12} sm={6} lg={3} key={index}>
+            <Grid item xs={12} sm={6} xl={3}>
+              <StatCard
+                title="Total Appointments"
+                value={statistics.totalAppointments}
+                description="All appointment records"
+                icon={<CalendarMonth />}
+                color="#9333EA"
+                background="#F3E8FF"
+              />
+            </Grid>
 
-                <Card
-                  elevation={0}
-                  sx={{
-                    borderRadius: 3,
-                    border: "1px solid #E2E8F0",
-                    height: "100%"
-                  }}
-                >
-
-                  <CardContent sx={{ p: 2.5 }}>
-
-                    <Box
-                      sx={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center"
-                      }}
-                    >
-
-                      <Typography
-                        color="#64748B"
-                        fontSize={13}
-                        fontWeight={600}
-                      >
-                        {item.title}
-                      </Typography>
-
-                      <Box
-                        sx={{
-                          width: 43,
-                          height: 43,
-                          borderRadius: 2,
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          color: item.color,
-                          background: item.background
-                        }}
-                      >
-                        {item.icon}
-                      </Box>
-
-                    </Box>
-
-                    <Typography
-                      fontSize={29}
-                      fontWeight={800}
-                      mt={2}
-                      color="#0F172A"
-                    >
-                      {item.value}
-                    </Typography>
-
-                    <Typography
-                      fontSize={12}
-                      color={index === 3 ? "#EA580C" : "#059669"}
-                      fontWeight={600}
-                      mt={0.5}
-                    >
-                      {index !== 3 && <TrendingUp sx={{ fontSize: 13, mr: 0.5 }} />}
-                      {item.change}
-                    </Typography>
-
-                  </CardContent>
-
-                </Card>
-
-              </Grid>
-
-            ))}
-
+            <Grid item xs={12} sm={6} xl={3}>
+              <StatCard
+                title="Emergency Cases"
+                value={statistics.totalEmergencyCases}
+                description="Recorded escalations"
+                icon={<Emergency />}
+                color="#DC2626"
+                background="#FEE2E2"
+              />
+            </Grid>
           </Grid>
 
-          {/* Quick Actions */}
+          {/* Appointment overview */}
+          <Box mt={4}>
+            <SectionHeading
+              title="Appointment Overview"
+              subtitle="Current appointment status and consultation activity"
+            />
 
-          <Box sx={{ mt: 4, mb: 4 }}>
+            <Grid container spacing={2.5}>
+              <Grid item xs={12} sm={6} lg={3}>
+                <StatCard
+                  title="Pending Appointments"
+                  value={statistics.pendingAppointments}
+                  description="Waiting for action"
+                  icon={<PendingActions />}
+                  color="#EA580C"
+                  background="#FFEDD5"
+                />
+              </Grid>
 
-            <Typography
-              fontSize={18}
-              fontWeight={800}
-              color="#0F172A"
-              mb={2}
-            >
-              Quick Actions
-            </Typography>
+              <Grid item xs={12} sm={6} lg={3}>
+                <StatCard
+                  title="Confirmed Appointments"
+                  value={statistics.confirmedAppointments}
+                  description="Confirmed bookings"
+                  icon={<EventAvailable />}
+                  color="#2563EB"
+                  background="#DBEAFE"
+                />
+              </Grid>
+
+              <Grid item xs={12} sm={6} lg={3}>
+                <StatCard
+                  title="Completed Consultations"
+                  value={statistics.completedAppointments}
+                  description="Completed appointments"
+                  icon={<CheckCircle />}
+                  color="#059669"
+                  background="#D1FAE5"
+                />
+              </Grid>
+
+              <Grid item xs={12} sm={6} lg={3}>
+                <StatCard
+                  title="Cancelled Appointments"
+                  value={statistics.cancelledAppointments}
+                  description="Cancelled bookings"
+                  icon={<Cancel />}
+                  color="#DC2626"
+                  background="#FEE2E2"
+                />
+              </Grid>
+            </Grid>
+          </Box>
+
+          {/* Emergency overview */}
+          <Box mt={4}>
+            <SectionHeading
+              title="Emergency Overview"
+              subtitle="Patient risk and emergency escalation statistics"
+            />
+
+            <Grid container spacing={2.5}>
+              <Grid item xs={12} sm={6}>
+                <StatCard
+                  title="Critical Emergency Cases"
+                  value={statistics.criticalCases}
+                  description="Critical risk escalations"
+                  icon={<WarningAmber />}
+                  color="#DC2626"
+                  background="#FEE2E2"
+                />
+              </Grid>
+
+              <Grid item xs={12} sm={6}>
+                <StatCard
+                  title="High-Risk Emergency Cases"
+                  value={statistics.highRiskCases}
+                  description="High-risk escalations"
+                  icon={<Emergency />}
+                  color="#EA580C"
+                  background="#FFEDD5"
+                />
+              </Grid>
+            </Grid>
+          </Box>
+
+          {/* Analytics */}
+          <Box mt={4}>
+            <SectionHeading
+              title="Reports & Analytics"
+              subtitle="Visual summary of platform activity"
+            />
+
+            <Grid container spacing={2.5}>
+              <Grid item xs={12} md={6}>
+                <SimpleBarChart
+                  title="Monthly Appointments"
+                  subtitle="Appointment count by month"
+                  data={charts.monthlyAppointments}
+                />
+              </Grid>
+
+              <Grid item xs={12} md={6}>
+                <SimpleBarChart
+                  title="Patient Registrations"
+                  subtitle="New registrations by month"
+                  data={charts.monthlyPatients}
+                />
+              </Grid>
+
+              <Grid item xs={12} md={6}>
+                <SimpleBarChart
+                  title="Appointment Status"
+                  subtitle="Current appointment distribution"
+                  data={charts.appointmentStatus}
+                />
+              </Grid>
+
+              <Grid item xs={12} md={6}>
+                <SimpleBarChart
+                  title="Doctor Specializations"
+                  subtitle="Doctors grouped by specialization"
+                  data={charts.doctorSpecializations}
+                />
+              </Grid>
+            </Grid>
+          </Box>
+
+          {/* Quick actions */}
+          <Box mt={4}>
+            <SectionHeading
+              title="Quick Actions"
+              subtitle="Frequently used administration tools"
+            />
 
             <Grid container spacing={2}>
-
               <Grid item xs={12} sm={6} md={4}>
-
                 <Button
                   fullWidth
                   variant="contained"
                   startIcon={<PersonAdd />}
-                  onClick={() => router.push("/admin/doctors")}
+                  onClick={() => router.push("/Adddoctors")}
                   sx={{
                     py: 1.8,
-                    borderRadius: 2,
+                    borderRadius: 2.5,
                     textTransform: "none",
                     fontWeight: 700,
-                    background: "#2563EB"
+                    boxShadow: "none",
                   }}
                 >
                   Add New Doctor
                 </Button>
-
               </Grid>
 
               <Grid item xs={12} sm={6} md={4}>
-
                 <Button
                   fullWidth
                   variant="outlined"
                   startIcon={<EventAvailable />}
-                  onClick={() => router.push("/admin/appointments")}
+                  onClick={() =>
+                    router.push("/admin/appointments")
+                  }
                   sx={{
                     py: 1.8,
-                    borderRadius: 2,
+                    borderRadius: 2.5,
                     textTransform: "none",
-                    fontWeight: 700
+                    fontWeight: 700,
                   }}
                 >
                   Manage Appointments
                 </Button>
-
               </Grid>
 
               <Grid item xs={12} sm={6} md={4}>
-
                 <Button
                   fullWidth
                   variant="outlined"
@@ -689,303 +1099,351 @@ export default function AdminDashboard() {
                   onClick={() => router.push("/admin/reports")}
                   sx={{
                     py: 1.8,
-                    borderRadius: 2,
+                    borderRadius: 2.5,
                     textTransform: "none",
-                    fontWeight: 700
+                    fontWeight: 700,
                   }}
                 >
                   View Reports
                 </Button>
-
               </Grid>
-
             </Grid>
-
           </Box>
 
-          {/* Recent Appointments */}
-
-          <Card
-            elevation={0}
-            sx={{
-              borderRadius: 3,
-              border: "1px solid #E2E8F0",
-              mb: 3
-            }}
-          >
-
-            <CardContent sx={{ p: 2.5 }}>
-
-              <Box
-                display="flex"
-                justifyContent="space-between"
-                alignItems="center"
-                mb={2}
-              >
-
-                <Box>
-
-                  <Typography fontSize={18} fontWeight={800}>
-                    Recent Appointments
-                  </Typography>
-
-                  <Typography fontSize={12} color="#64748B">
-                    Latest patient appointments
-                  </Typography>
-
-                </Box>
-
-                <Button
-                  endIcon={<ArrowForward />}
-                  onClick={() => router.push("/admin/appointments")}
-                  sx={{ textTransform: "none" }}
+          {/* Recent patients */}
+          <Box mt={4}>
+            <Card
+              elevation={0}
+              sx={{
+                border: "1px solid #E5EAF2",
+                borderRadius: 3,
+                boxShadow: "0 4px 16px rgba(15,23,42,0.04)",
+              }}
+            >
+              <CardContent sx={{ p: { xs: 2, md: 3 } }}>
+                <Box
+                  display="flex"
+                  justifyContent="space-between"
+                  alignItems="center"
+                  flexWrap="wrap"
+                  gap={1}
+                  mb={2.5}
                 >
-                  View All
-                </Button>
-
-              </Box>
-
-              <TableContainer>
-
-                <Table sx={{ minWidth: 650 }}>
-
-                  <TableHead>
-
-                    <TableRow sx={{ background: "#F8FAFC" }}>
-
-                      <TableCell sx={{ fontWeight: 700 }}>
-                        Appointment ID
-                      </TableCell>
-
-                      <TableCell sx={{ fontWeight: 700 }}>
-                        Patient
-                      </TableCell>
-
-                      <TableCell sx={{ fontWeight: 700 }}>
-                        Doctor
-                      </TableCell>
-
-                      <TableCell sx={{ fontWeight: 700 }}>
-                        Specialist
-                      </TableCell>
-
-                      <TableCell sx={{ fontWeight: 700 }}>
-                        Date
-                      </TableCell>
-
-                      <TableCell sx={{ fontWeight: 700 }}>
-                        Status
-                      </TableCell>
-
-                    </TableRow>
-
-                  </TableHead>
-
-                  <TableBody>
-
-                    {appointments.map((appointment) => (
-
-                      <TableRow key={appointment.id} hover>
-
-                        <TableCell>
-                          <Typography fontSize={12} fontWeight={700}>
-                            {appointment.id}
-                          </Typography>
-                        </TableCell>
-
-                        <TableCell>
-                          {appointment.patient}
-                        </TableCell>
-
-                        <TableCell>
-                          {appointment.doctor}
-                        </TableCell>
-
-                        <TableCell>
-                          {appointment.specialist}
-                        </TableCell>
-
-                        <TableCell>
-                          {appointment.date}
-                        </TableCell>
-
-                        <TableCell>
-
-                          <Chip
-                            size="small"
-                            label={appointment.status}
-                            color={
-                              appointment.status === "Completed"
-                                ? "success"
-                                : appointment.status === "Confirmed"
-                                ? "primary"
-                                : "warning"
-                            }
-                          />
-
-                        </TableCell>
-
-                      </TableRow>
-
-                    ))}
-
-                  </TableBody>
-
-                </Table>
-
-              </TableContainer>
-
-            </CardContent>
-
-          </Card>
-
-          {/* Recently Registered Doctors */}
-
-          <Card
-            elevation={0}
-            sx={{
-              borderRadius: 3,
-              border: "1px solid #E2E8F0"
-            }}
-          >
-
-            <CardContent sx={{ p: 2.5 }}>
-
-              <Box
-                display="flex"
-                justifyContent="space-between"
-                alignItems="center"
-                mb={2}
-              >
-
-                <Box>
-
-                  <Typography fontSize={18} fontWeight={800}>
-                    Doctor Management
-                  </Typography>
-
-                  <Typography fontSize={12} color="#64748B">
-                    Recently added doctors
-                  </Typography>
-
-                </Box>
-
-                <Button
-                  endIcon={<ArrowForward />}
-                  onClick={() => router.push("/admin/doctors")}
-                  sx={{ textTransform: "none" }}
-                >
-                  View All
-                </Button>
-
-              </Box>
-
-              <Grid container spacing={2}>
-
-                {doctors.map((doctor) => (
-
-                  <Grid item xs={12} md={4} key={doctor.id}>
-
-                    <Box
-                      sx={{
-                        p: 2,
-                        border: "1px solid #E2E8F0",
-                        borderRadius: 2
-                      }}
+                  <Box>
+                    <Typography
+                      fontSize={18}
+                      fontWeight={800}
+                      color="#14213D"
                     >
+                      Recently Registered Patients
+                    </Typography>
 
-                      <Box
-                        display="flex"
-                        alignItems="center"
-                        gap={1.5}
-                      >
+                    <Typography
+                      fontSize={12}
+                      color="#94A3B8"
+                      mt={0.5}
+                    >
+                      Latest patient records
+                    </Typography>
+                  </Box>
 
-                        <Avatar
-                          sx={{
-                            bgcolor: "#DBEAFE",
-                            color: "#2563EB",
-                            width: 45,
-                            height: 45
-                          }}
-                        >
-                          <MedicalServices />
-                        </Avatar>
+                  <Button
+                    endIcon={<ArrowForward />}
+                    onClick={() =>
+                      router.push("/admin/patients")
+                    }
+                    sx={{ textTransform: "none" }}
+                  >
+                    View All
+                  </Button>
+                </Box>
 
-                        <Box>
+                <TableContainer>
+                  <Table sx={{ minWidth: 600 }}>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>Patient ID</TableCell>
+                        <TableCell>Name</TableCell>
+                        <TableCell>Email</TableCell>
+                        <TableCell>Registered</TableCell>
+                      </TableRow>
+                    </TableHead>
 
-                          <Typography fontWeight={700} fontSize={14}>
-                            {doctor.name}
-                          </Typography>
+                    <TableBody>
+                      {recentActivity.recentPatients.length ? (
+                        recentActivity.recentPatients.map(
+                          (patient, index) => (
+                            <TableRow
+                              hover
+                              key={
+                                patient._id ||
+                                patient.patientId ||
+                                index
+                              }
+                            >
+                              <TableCell>
+                                {patient.patientId || "—"}
+                              </TableCell>
 
-                          <Typography fontSize={11} color="#64748B">
-                            {doctor.id}
-                          </Typography>
+                              <TableCell>
+                                {patient.name || "—"}
+                              </TableCell>
 
-                        </Box>
+                              <TableCell>
+                                {patient.email || "—"}
+                              </TableCell>
 
-                      </Box>
+                              <TableCell>
+                                {formatDate(patient.createdAt)}
+                              </TableCell>
+                            </TableRow>
+                          )
+                        )
+                      ) : (
+                        <TableRow>
+                          <TableCell colSpan={4} align="center">
+                            No patient records found.
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </CardContent>
+            </Card>
+          </Box>
 
-                      <Divider sx={{ my: 2 }} />
+          {/* Recent appointments */}
+          <Box mt={3}>
+            <Card
+              elevation={0}
+              sx={{
+                border: "1px solid #E5EAF2",
+                borderRadius: 3,
+                boxShadow: "0 4px 16px rgba(15,23,42,0.04)",
+              }}
+            >
+              <CardContent sx={{ p: { xs: 2, md: 3 } }}>
+                <Box
+                  display="flex"
+                  justifyContent="space-between"
+                  alignItems="center"
+                  flexWrap="wrap"
+                  gap={1}
+                  mb={2.5}
+                >
+                  <Box>
+                    <Typography
+                      fontSize={18}
+                      fontWeight={800}
+                      color="#14213D"
+                    >
+                      Recent Appointments
+                    </Typography>
 
-                      <Typography fontSize={12} color="#64748B">
-                        Specialization
-                      </Typography>
+                    <Typography
+                      fontSize={12}
+                      color="#94A3B8"
+                      mt={0.5}
+                    >
+                      Latest appointment activity
+                    </Typography>
+                  </Box>
 
-                      <Typography fontSize={13} fontWeight={600} mb={1}>
-                        {doctor.specialization}
-                      </Typography>
+                  <Button
+                    endIcon={<ArrowForward />}
+                    onClick={() =>
+                      router.push("/admin/appointments")
+                    }
+                    sx={{ textTransform: "none" }}
+                  >
+                    View All
+                  </Button>
+                </Box>
 
-                      <Typography fontSize={12} color="#64748B">
-                        Hospital
-                      </Typography>
+                <TableContainer>
+                  <Table sx={{ minWidth: 650 }}>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>Patient</TableCell>
+                        <TableCell>Doctor</TableCell>
+                        <TableCell>Specialist</TableCell>
+                        <TableCell>Date</TableCell>
+                        <TableCell>Status</TableCell>
+                      </TableRow>
+                    </TableHead>
 
-                      <Typography fontSize={13} fontWeight={600} mb={2}>
-                        {doctor.hospital}
-                      </Typography>
+                    <TableBody>
+                      {recentActivity.recentAppointments.length ? (
+                        recentActivity.recentAppointments.map(
+                          (appointment, index) => (
+                            <TableRow
+                              hover
+                              key={appointment._id || index}
+                            >
+                              <TableCell>
+                                {appointment.patientName || "—"}
+                              </TableCell>
 
-                      <Chip
-                        size="small"
-                        label={doctor.status}
-                        color={
-                          doctor.status === "Available"
-                            ? "success"
-                            : "default"
-                        }
-                      />
+                              <TableCell>
+                                {appointment.doctor?.name ||
+                                  appointment.doctorName ||
+                                  "—"}
+                              </TableCell>
 
-                    </Box>
+                              <TableCell>
+                                {appointment.specialist || "—"}
+                              </TableCell>
 
-                  </Grid>
+                              <TableCell>
+                                {formatDate(
+                                  appointment.appointmentDate
+                                )}
+                              </TableCell>
 
-                ))}
+                              <TableCell>
+                                <Chip
+                                  size="small"
+                                  label={
+                                    appointment.status || "Unknown"
+                                  }
+                                  color={statusColor(
+                                    appointment.status
+                                  )}
+                                />
+                              </TableCell>
+                            </TableRow>
+                          )
+                        )
+                      ) : (
+                        <TableRow>
+                          <TableCell colSpan={5} align="center">
+                            No appointments found.
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </CardContent>
+            </Card>
+          </Box>
 
-              </Grid>
+          {/* Recent emergency alerts */}
+          <Box mt={3}>
+            <Card
+              elevation={0}
+              sx={{
+                border: "1px solid #E5EAF2",
+                borderRadius: 3,
+                boxShadow: "0 4px 16px rgba(15,23,42,0.04)",
+              }}
+            >
+              <CardContent sx={{ p: { xs: 2, md: 3 } }}>
+                <Box
+                  display="flex"
+                  justifyContent="space-between"
+                  alignItems="center"
+                  flexWrap="wrap"
+                  gap={1}
+                  mb={2.5}
+                >
+                  <Box>
+                    <Typography
+                      fontSize={18}
+                      fontWeight={800}
+                      color="#14213D"
+                    >
+                      Recent Emergency Alerts
+                    </Typography>
 
-            </CardContent>
+                    <Typography
+                      fontSize={12}
+                      color="#94A3B8"
+                      mt={0.5}
+                    >
+                      Latest escalated patient cases
+                    </Typography>
+                  </Box>
 
-          </Card>
+                  <Button
+                    endIcon={<ArrowForward />}
+                    onClick={() =>
+                      router.push("/admin/emergencies")
+                    }
+                    sx={{ textTransform: "none" }}
+                  >
+                    View All
+                  </Button>
+                </Box>
+
+                <TableContainer>
+                  <Table sx={{ minWidth: 550 }}>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>Patient ID</TableCell>
+                        <TableCell>Risk Level</TableCell>
+                        <TableCell>Risk Score</TableCell>
+                        <TableCell>Created</TableCell>
+                      </TableRow>
+                    </TableHead>
+
+                    <TableBody>
+                      {recentActivity.recentEmergencies.length ? (
+                        recentActivity.recentEmergencies.map(
+                          (emergency, index) => (
+                            <TableRow
+                              hover
+                              key={emergency._id || index}
+                            >
+                              <TableCell>
+                                {emergency.patientId || "—"}
+                              </TableCell>
+
+                              <TableCell>
+                                <Chip
+                                  size="small"
+                                  label={
+                                    emergency.riskLevel || "Unknown"
+                                  }
+                                  color={statusColor(
+                                    emergency.riskLevel
+                                  )}
+                                />
+                              </TableCell>
+
+                              <TableCell>
+                                {emergency.riskScore ?? "—"}
+                              </TableCell>
+
+                              <TableCell>
+                                {formatDate(emergency.createdAt)}
+                              </TableCell>
+                            </TableRow>
+                          )
+                        )
+                      ) : (
+                        <TableRow>
+                          <TableCell colSpan={4} align="center">
+                            No emergency alerts found.
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </CardContent>
+            </Card>
+          </Box>
 
           {/* Footer */}
-
-          <Box
-            sx={{
-              textAlign: "center",
-              mt: 4,
-              pb: 2
-            }}
-          >
-
+          <Box textAlign="center" mt={5} pb={2}>
             <Typography fontSize={12} color="#94A3B8">
               © 2026 CareBridge. Admin Management Portal.
             </Typography>
-
           </Box>
-
         </Box>
-
       </Box>
-
     </Box>
-
   );
 }

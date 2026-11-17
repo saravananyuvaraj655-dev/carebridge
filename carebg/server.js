@@ -28,17 +28,22 @@ mongoose
 // PATIENT SCHEMA
 // =====================================================
 
-const patientSchema = new mongoose.Schema({
-  patientId: String,
-  name: String,
-  email: String,
-  password: String,
-  phone: Number,
-  age: Number,
-  gender: String,
-  bloodGroup: String,
-  medicalHistory: String,
-});
+const patientSchema = new mongoose.Schema(
+  {
+    patientId: String,
+    name: String,
+    email: String,
+    password: String,
+    phone: Number,
+    age: Number,
+    gender: String,
+    bloodGroup: String,
+    medicalHistory: String,
+  },
+  {
+    timestamps: true,
+  }
+);
 
 const Patient = mongoose.model("Patient", patientSchema);
 
@@ -345,7 +350,300 @@ const Appointment = mongoose.model(
   appointmentSchema
 );
 
+// =====================================================
+// ADMIN APPOINTMENT MANAGEMENT
+// =====================================================
 
+
+// -----------------------------------------------------
+// GET ALL APPOINTMENTS
+// -----------------------------------------------------
+
+app.get("/admin/appointments", async (req, res) => {
+  try {
+    const appointments = await Appointment.find()
+      .sort({ createdAt: -1 })
+      .lean();
+
+    // Collect patient IDs and emails from appointments
+    const patientIds = appointments
+      .map((a) => a.patientId)
+      .filter(Boolean);
+
+    const patientEmails = appointments
+      .map((a) => a.patientEmail || a.email)
+      .filter(Boolean);
+
+    // Find matching patients
+    const patients = await Patient.find({
+      $or: [
+        { patientId: { $in: patientIds } },
+        {
+          email: {
+            $in: patientEmails.map((email) =>
+              String(email).toLowerCase()
+            ),
+          },
+        },
+      ],
+    })
+      .select("-password")
+      .lean();
+
+    // Match patient records to appointments
+    const enrichedAppointments = appointments.map((appointment) => {
+      const patient = patients.find((p) => {
+        if (
+          appointment.patientId &&
+          p.patientId === appointment.patientId
+        ) {
+          return true;
+        }
+
+        const appointmentEmail =
+          appointment.patientEmail || appointment.email;
+
+        return (
+          appointmentEmail &&
+          p.email?.toLowerCase() ===
+            String(appointmentEmail).toLowerCase()
+        );
+      });
+
+      return {
+        ...appointment,
+
+        patient: patient
+          ? {
+              patientId: patient.patientId,
+              name: patient.name,
+              email: patient.email,
+              phone: patient.phone,
+              age: patient.age,
+              gender: patient.gender,
+              bloodGroup: patient.bloodGroup,
+            }
+          : null,
+
+        patientName:
+          appointment.patientName ||
+          patient?.name ||
+          null,
+
+        patientId:
+          appointment.patientId ||
+          patient?.patientId ||
+          null,
+      };
+    });
+
+    const statistics = {
+      totalAppointments: appointments.length,
+
+      pendingAppointments: appointments.filter(
+        (a) => a.status === "Pending"
+      ).length,
+
+      confirmedAppointments: appointments.filter(
+        (a) => a.status === "Confirmed"
+      ).length,
+
+      completedAppointments: appointments.filter(
+        (a) => a.status === "Completed"
+      ).length,
+
+      cancelledAppointments: appointments.filter(
+        (a) => a.status === "Cancelled"
+      ).length,
+    };
+
+    return res.status(200).json({
+      success: true,
+      statistics,
+      appointments: enrichedAppointments,
+    });
+
+  } catch (error) {
+    console.error("Admin appointments error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to fetch appointments",
+    });
+  }
+});
+
+
+// -----------------------------------------------------
+// GET DOCTORS FOR ASSIGNMENT
+// -----------------------------------------------------
+
+app.get("/admin/appointments/doctors", async (req, res) => {
+  try {
+    const doctors = await Doctor.find({
+      status: { $ne: "Inactive" },
+    })
+      .select("doctorId name specialization hospital status")
+      .sort({ name: 1 })
+      .lean();
+
+    return res.status(200).json({
+      success: true,
+      doctors,
+    });
+
+  } catch (error) {
+    console.error("Fetch doctors error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to fetch doctors",
+    });
+  }
+});
+
+
+// -----------------------------------------------------
+// UPDATE APPOINTMENT STATUS / DOCTOR
+// -----------------------------------------------------
+
+app.patch("/admin/appointments/:id", async (req, res) => {
+  try {
+    const { status, doctorId } = req.body;
+
+    const allowedStatuses = [
+      "Pending",
+      "Confirmed",
+      "Completed",
+      "Cancelled",
+    ];
+
+    const updateData = {};
+
+    if (status !== undefined) {
+      if (!allowedStatuses.includes(status)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid appointment status",
+        });
+      }
+
+      updateData.status = status;
+    }
+
+    if (doctorId !== undefined) {
+      const doctor = await Doctor.findOne({ doctorId });
+
+      if (!doctor) {
+        return res.status(404).json({
+          success: false,
+          message: "Doctor not found",
+        });
+      }
+
+      updateData.doctor = {
+        doctorId: doctor.doctorId,
+        name: doctor.name,
+        specialization: doctor.specialization || "",
+      };
+
+      // Keep hospital field compatible with its existing schema
+      const existingAppointment = await Appointment.findById(
+        req.params.id
+      );
+
+      if (!existingAppointment) {
+        return res.status(404).json({
+          success: false,
+          message: "Appointment not found",
+        });
+      }
+
+      if (doctor.hospital) {
+        if (
+          typeof existingAppointment.hospital === "object" &&
+          existingAppointment.hospital !== null
+        ) {
+          updateData.hospital = {
+            ...existingAppointment.hospital,
+            name: doctor.hospital,
+          };
+        } else {
+          updateData.hospital = doctor.hospital;
+        }
+      }
+    }
+
+    if (Object.keys(updateData).length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "No update information provided",
+      });
+    }
+
+    const appointment = await Appointment.findByIdAndUpdate(
+      req.params.id,
+      { $set: updateData },
+      {
+        new: true,
+        runValidators: true,
+      }
+    ).lean();
+
+    if (!appointment) {
+      return res.status(404).json({
+        success: false,
+        message: "Appointment not found",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Appointment updated successfully",
+      appointment,
+    });
+
+  } catch (error) {
+    console.error("Update appointment error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to update appointment",
+      error: error.message,
+    });
+  }
+});
+
+
+// -----------------------------------------------------
+// GET SINGLE APPOINTMENT
+// -----------------------------------------------------
+
+app.get("/admin/appointments/:id", async (req, res) => {
+  try {
+    const appointment = await Appointment.findById(
+      req.params.id
+    ).lean();
+
+    if (!appointment) {
+      return res.status(404).json({
+        success: false,
+        message: "Appointment not found",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      appointment,
+    });
+
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Unable to fetch appointment",
+    });
+  }
+});
 // =====================================================
 // HOME
 // =====================================================
@@ -902,6 +1200,9 @@ app.get("/doctor/dashboard/stats", async (req, res) => {
     });
   }
 });
+// =====================================================
+// EMERGENCY ESCALATION SCHEMA
+// =====================================================
 
 const emergencyEscalationSchema = new mongoose.Schema(
   {
@@ -934,17 +1235,1448 @@ const emergencyEscalationSchema = new mongoose.Schema(
       required: true,
     },
 
+    // Admin case management
+    status: {
+      type: String,
+      enum: ["Open", "Acknowledged", "Resolved"],
+      default: "Open",
+    },
+
+    adminNote: {
+      type: String,
+      default: "",
+    },
+
+    resolvedAt: {
+      type: Date,
+      default: null,
+    },
+
     createdAt: {
+      type: Date,
+      default: Date.now,
+    },
+
+    updatedAt: {
       type: Date,
       default: Date.now,
     },
   }
 );
 
-const EmergencyEscalation = mongoose.model(
-  "EmergencyEscalation",
-  emergencyEscalationSchema
+const EmergencyEscalation = mongoose.model( "EmergencyEscalation",emergencyEscalationSchema);
+
+// =====================================================
+// ADMIN EMERGENCY MANAGEMENT APIs
+// =====================================================
+
+
+// -----------------------------------------------------
+// GET ALL EMERGENCY CASES + STATISTICS
+// -----------------------------------------------------
+
+app.get("/admin/emergencies", async (req, res) => {
+  try {
+    const {
+      search,
+      status,
+      riskLevel,
+    } = req.query;
+
+    let filter = {};
+
+    if (status && status !== "All") {
+      if (status === "Open") {
+        filter.$or = [
+          { status: "Open" },
+          { status: { $exists: false } },
+          { status: null },
+        ];
+      } else {
+        filter.status = status;
+      }
+    }
+
+    if (riskLevel && riskLevel !== "All") {
+      filter.riskLevel = riskLevel;
+    }
+
+    const emergencies = await EmergencyEscalation.find(filter)
+      .sort({ createdAt: -1 })
+      .lean();
+
+    // Fetch associated patients
+    const patientIds = [
+      ...new Set(
+        emergencies
+          .map((item) => item.patientId)
+          .filter(Boolean)
+      ),
+    ];
+
+    const patients = await Patient.find({
+      patientId: { $in: patientIds },
+    })
+      .select("-password")
+      .lean();
+
+    // Attach patient information
+    let enrichedEmergencies = emergencies.map((item) => {
+      const patient = patients.find(
+        (p) => p.patientId === item.patientId
+      );
+
+      return {
+        ...item,
+
+        status: item.status || "Open",
+
+        patient: patient
+          ? {
+              patientId: patient.patientId,
+              name: patient.name,
+              email: patient.email,
+              phone: patient.phone,
+              age: patient.age,
+              gender: patient.gender,
+              bloodGroup: patient.bloodGroup,
+            }
+          : null,
+
+        patientName: patient?.name || "Unknown Patient",
+        patientEmail: patient?.email || "",
+        patientPhone: patient?.phone || "",
+      };
+    });
+
+    // Search
+    if (search) {
+      const keyword = search.toLowerCase();
+
+      enrichedEmergencies = enrichedEmergencies.filter((item) => {
+        return (
+          item.patientId?.toLowerCase().includes(keyword) ||
+          item.patientName?.toLowerCase().includes(keyword) ||
+          item.patientEmail?.toLowerCase().includes(keyword) ||
+          item.riskLevel?.toLowerCase().includes(keyword)
+        );
+      });
+    }
+
+    // Statistics across all emergency records
+    const allCases = await EmergencyEscalation.find().lean();
+
+    const statistics = {
+      totalCases: allCases.length,
+
+      criticalCases: allCases.filter(
+        (item) => item.riskLevel === "Critical"
+      ).length,
+
+      highRiskCases: allCases.filter(
+        (item) => item.riskLevel === "High"
+      ).length,
+
+      openCases: allCases.filter(
+        (item) => !item.status || item.status === "Open"
+      ).length,
+
+      acknowledgedCases: allCases.filter(
+        (item) => item.status === "Acknowledged"
+      ).length,
+
+      resolvedCases: allCases.filter(
+        (item) => item.status === "Resolved"
+      ).length,
+    };
+
+    return res.status(200).json({
+      success: true,
+      statistics,
+      totalRecords: enrichedEmergencies.length,
+      emergencies: enrichedEmergencies,
+    });
+
+  } catch (error) {
+    console.error("Admin Emergency API Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to retrieve emergency cases",
+      error: error.message,
+    });
+  }
+});
+
+
+// -----------------------------------------------------
+// GET SINGLE EMERGENCY CASE
+// -----------------------------------------------------
+
+app.get("/admin/emergencies/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid emergency ID",
+      });
+    }
+
+    const emergency = await EmergencyEscalation.findById(id).lean();
+
+    if (!emergency) {
+      return res.status(404).json({
+        success: false,
+        message: "Emergency case not found",
+      });
+    }
+
+    const patient = await Patient.findOne({
+      patientId: emergency.patientId,
+    })
+      .select("-password")
+      .lean();
+
+    return res.status(200).json({
+      success: true,
+
+      emergency: {
+        ...emergency,
+
+        status: emergency.status || "Open",
+
+        patient: patient
+          ? {
+              patientId: patient.patientId,
+              name: patient.name,
+              email: patient.email,
+              phone: patient.phone,
+              age: patient.age,
+              gender: patient.gender,
+              bloodGroup: patient.bloodGroup,
+              medicalHistory: patient.medicalHistory,
+            }
+          : null,
+      },
+    });
+
+  } catch (error) {
+    console.error("Emergency Details Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to retrieve emergency details",
+    });
+  }
+});
+
+
+// -----------------------------------------------------
+// UPDATE EMERGENCY CASE STATUS
+// -----------------------------------------------------
+
+app.patch("/admin/emergencies/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status, adminNote } = req.body;
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid emergency ID",
+      });
+    }
+
+    const allowedStatuses = [
+      "Open",
+      "Acknowledged",
+      "Resolved",
+    ];
+
+    if (!allowedStatuses.includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid emergency status",
+      });
+    }
+
+    const updateData = {
+      status,
+      updatedAt: new Date(),
+    };
+
+    if (adminNote !== undefined) {
+      updateData.adminNote = String(adminNote).trim();
+    }
+
+    if (status === "Resolved") {
+      updateData.resolvedAt = new Date();
+    } else {
+      updateData.resolvedAt = null;
+    }
+
+    const emergency = await EmergencyEscalation.findByIdAndUpdate(
+      id,
+      { $set: updateData },
+      {
+        new: true,
+        runValidators: true,
+      }
+    ).lean();
+
+    if (!emergency) {
+      return res.status(404).json({
+        success: false,
+        message: "Emergency case not found",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Emergency case updated successfully",
+      emergency,
+    });
+
+  } catch (error) {
+    console.error("Update Emergency Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to update emergency case",
+      error: error.message,
+    });
+  }
+});
+// =====================================================
+// ADMIN - REPORTS & ANALYTICS
+// =====================================================
+
+app.get("/admin/reports/analytics", async (req, res) => {
+  try {
+    const { period = "6months" } = req.query;
+
+    const now = new Date();
+    const startDate = new Date();
+
+    if (period === "7days") {
+      startDate.setDate(now.getDate() - 6);
+    } else if (period === "30days") {
+      startDate.setDate(now.getDate() - 29);
+    } else if (period === "12months") {
+      startDate.setMonth(now.getMonth() - 11);
+      startDate.setDate(1);
+    } else {
+      startDate.setMonth(now.getMonth() - 5);
+      startDate.setDate(1);
+    }
+
+    startDate.setHours(0, 0, 0, 0);
+
+    const [
+      totalPatients,
+      totalDoctors,
+      totalAppointments,
+      totalEmergencies,
+      pendingAppointments,
+      confirmedAppointments,
+      completedAppointments,
+      cancelledAppointments,
+      criticalCases,
+      highRiskCases
+    ] = await Promise.all([
+
+      Patient.countDocuments(),
+
+      Doctor.countDocuments(),
+
+      Appointment.countDocuments(),
+
+      EmergencyEscalation.countDocuments(),
+
+      Appointment.countDocuments({ status: "Pending" }),
+
+      Appointment.countDocuments({ status: "Confirmed" }),
+
+      Appointment.countDocuments({ status: "Completed" }),
+
+      Appointment.countDocuments({ status: "Cancelled" }),
+
+      EmergencyEscalation.countDocuments({
+        riskLevel: "Critical"
+      }),
+
+      EmergencyEscalation.countDocuments({
+        riskLevel: "High"
+      })
+
+    ]);
+
+    // -------------------------------------
+    // MONTHLY APPOINTMENTS
+    // -------------------------------------
+
+    const monthlyAppointments = await Appointment.aggregate([
+      {
+        $match: {
+          createdAt: { $gte: startDate }
+        }
+      },
+      {
+        $group: {
+          _id: {
+            $dateToString: {
+              format: "%Y-%m",
+              date: "$createdAt"
+            }
+          },
+          total: { $sum: 1 }
+        }
+      },
+      {
+        $sort: { _id: 1 }
+      }
+    ]);
+
+    // -------------------------------------
+    // MONTHLY PATIENT REGISTRATIONS
+    // -------------------------------------
+
+    const monthlyPatients = await Patient.aggregate([
+      {
+        $match: {
+          createdAt: { $gte: startDate }
+        }
+      },
+      {
+        $group: {
+          _id: {
+            $dateToString: {
+              format: "%Y-%m",
+              date: "$createdAt"
+            }
+          },
+          total: { $sum: 1 }
+        }
+      },
+      {
+        $sort: { _id: 1 }
+      }
+    ]);
+
+    // -------------------------------------
+    // APPOINTMENT STATUS
+    // -------------------------------------
+
+    const appointmentStatus = await Appointment.aggregate([
+      {
+        $group: {
+          _id: "$status",
+          total: { $sum: 1 }
+        }
+      }
+    ]);
+
+    // -------------------------------------
+    // EMERGENCY RISK DISTRIBUTION
+    // -------------------------------------
+
+    const emergencyDistribution =
+      await EmergencyEscalation.aggregate([
+        {
+          $group: {
+            _id: "$riskLevel",
+            total: { $sum: 1 }
+          }
+        }
+      ]);
+
+    // -------------------------------------
+    // DOCTOR PERFORMANCE
+    // -------------------------------------
+
+    const doctorPerformance = await Appointment.aggregate([
+      {
+        $group: {
+          _id: "$doctor.doctorId",
+          doctorName: { $first: "$doctor.name" },
+          specialization: {
+            $first: "$doctor.specialization"
+          },
+          totalAppointments: { $sum: 1 },
+          completedAppointments: {
+            $sum: {
+              $cond: [
+                { $eq: ["$status", "Completed"] },
+                1,
+                0
+              ]
+            }
+          }
+        }
+      },
+      {
+        $sort: {
+          totalAppointments: -1
+        }
+      },
+      {
+        $limit: 10
+      }
+    ]);
+
+    // -------------------------------------
+    // RECENT APPOINTMENTS
+    // -------------------------------------
+
+    const recentAppointments = await Appointment.find()
+      .sort({ createdAt: -1 })
+      .limit(10)
+      .lean();
+
+    // -------------------------------------
+    // RECENT EMERGENCIES
+    // -------------------------------------
+
+    const recentEmergencies =
+      await EmergencyEscalation.find()
+        .sort({ createdAt: -1 })
+        .limit(10)
+        .lean();
+
+    // -------------------------------------
+    // RESPONSE
+    // -------------------------------------
+
+    return res.status(200).json({
+      success: true,
+
+      period,
+
+      generatedAt: new Date(),
+
+      statistics: {
+        totalPatients,
+        totalDoctors,
+        totalAppointments,
+        totalEmergencies,
+
+        pendingAppointments,
+        confirmedAppointments,
+        completedAppointments,
+        cancelledAppointments,
+
+        criticalCases,
+        highRiskCases
+      },
+
+      charts: {
+        monthlyAppointments,
+        monthlyPatients,
+        appointmentStatus,
+        emergencyDistribution,
+        doctorPerformance
+      },
+
+      recentActivity: {
+        recentAppointments,
+        recentEmergencies
+      }
+    });
+
+  } catch (error) {
+
+    console.error("Reports Analytics Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to generate reports",
+      error: error.message
+    });
+
+  }
+});
+// =====================================================
+// NOTIFICATION SCHEMA
+// =====================================================
+
+const notificationSchema = new mongoose.Schema(
+  {
+    type: {
+      type: String,
+      enum: [
+        "Patient Registration",
+        "New Appointment",
+        "Emergency Alert"
+      ],
+      required: true
+    },
+
+    title: {
+      type: String,
+      required: true
+    },
+
+    message: {
+      type: String,
+      required: true
+    },
+
+    referenceId: {
+      type: String,
+      required: true
+    },
+
+    isRead: {
+      type: Boolean,
+      default: false
+    },
+
+    createdAt: {
+      type: Date,
+      default: Date.now
+    }
+  },
+  {
+    timestamps: true
+  }
 );
+
+// Prevent duplicate notifications for the same event.
+notificationSchema.index(
+  { type: 1, referenceId: 1 },
+  { unique: true }
+);
+
+const Notification = mongoose.model(
+  "Notification",
+  notificationSchema
+);
+// =====================================================
+// ADMIN - NOTIFICATIONS
+// =====================================================
+
+// GET ALL NOTIFICATIONS
+app.get("/admin/notifications", async (req, res) => {
+
+  try {
+
+    // ----------------------------------
+    // 1. FIND RECENT PATIENT REGISTRATIONS
+    // ----------------------------------
+
+    const patients = await Patient.find()
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .select("patientId name createdAt")
+      .lean();
+
+    // ----------------------------------
+    // 2. FIND RECENT APPOINTMENTS
+    // ----------------------------------
+
+    const appointments = await Appointment.find()
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .select("patientId patientName appointmentDate status createdAt")
+      .lean();
+
+    // ----------------------------------
+    // 3. FIND RECENT EMERGENCIES
+    // ----------------------------------
+
+    const emergencies = await EmergencyEscalation.find()
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .select("patientId riskLevel riskScore createdAt")
+      .lean();
+
+    const notificationOperations = [];
+
+    // ----------------------------------
+    // PATIENT REGISTRATION NOTIFICATIONS
+    // ----------------------------------
+
+    patients.forEach((patient) => {
+
+      if (!patient.createdAt) return;
+
+      notificationOperations.push({
+
+        updateOne: {
+
+          filter: {
+            type: "Patient Registration",
+            referenceId: String(patient._id)
+          },
+
+          update: {
+            $setOnInsert: {
+
+              type: "Patient Registration",
+
+              title: "New Patient Registration",
+
+              message: `${patient.name} (${patient.patientId}) registered on CareBridge.`,
+
+              referenceId: String(patient._id),
+
+              isRead: false,
+
+              createdAt: patient.createdAt
+
+            }
+          },
+
+          upsert: true
+
+        }
+
+      });
+
+    });
+
+    // ----------------------------------
+    // APPOINTMENT NOTIFICATIONS
+    // ----------------------------------
+
+    appointments.forEach((appointment) => {
+
+      if (!appointment.createdAt) return;
+
+      notificationOperations.push({
+
+        updateOne: {
+
+          filter: {
+            type: "New Appointment",
+            referenceId: String(appointment._id)
+          },
+
+          update: {
+            $setOnInsert: {
+
+              type: "New Appointment",
+
+              title: "New Appointment Booking",
+
+              message: `${appointment.patientName} booked an appointment for ${appointment.appointmentDate}.`,
+
+              referenceId: String(appointment._id),
+
+              isRead: false,
+
+              createdAt: appointment.createdAt
+
+            }
+          },
+
+          upsert: true
+
+        }
+
+      });
+
+    });
+
+    // ----------------------------------
+    // EMERGENCY NOTIFICATIONS
+    // ----------------------------------
+
+    emergencies.forEach((emergency) => {
+
+      if (!emergency.createdAt) return;
+
+      notificationOperations.push({
+
+        updateOne: {
+
+          filter: {
+            type: "Emergency Alert",
+            referenceId: String(emergency._id)
+          },
+
+          update: {
+            $setOnInsert: {
+
+              type: "Emergency Alert",
+
+              title: "Patient Emergency Escalation",
+
+              message: `Patient ${emergency.patientId} has a ${emergency.riskLevel} risk escalation. Risk score: ${emergency.riskScore}.`,
+
+              referenceId: String(emergency._id),
+
+              isRead: false,
+
+              createdAt: emergency.createdAt
+
+            }
+          },
+
+          upsert: true
+
+        }
+
+      });
+
+    });
+
+    // ----------------------------------
+    // SAVE NOTIFICATIONS
+    // ----------------------------------
+
+    if (notificationOperations.length > 0) {
+
+      await Notification.bulkWrite(
+        notificationOperations,
+        { ordered: false }
+      );
+
+    }
+
+    // ----------------------------------
+    // GET NOTIFICATIONS
+    // ----------------------------------
+
+    const notifications = await Notification.find()
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+
+    const unreadCount = await Notification.countDocuments({
+      isRead: false
+    });
+
+    return res.status(200).json({
+
+      success: true,
+
+      unreadCount,
+
+      totalNotifications: notifications.length,
+
+      notifications
+
+    });
+
+  } catch (error) {
+
+    console.error("Notifications Error:", error);
+
+    return res.status(500).json({
+
+      success: false,
+
+      message: "Unable to retrieve notifications",
+
+      error: error.message
+
+    });
+
+  }
+
+});
+
+
+// =====================================================
+// MARK SINGLE NOTIFICATION AS READ
+// =====================================================
+
+app.patch(
+  "/admin/notifications/:id/read",
+  async (req, res) => {
+
+    try {
+
+      const notification = await Notification.findByIdAndUpdate(
+
+        req.params.id,
+
+        {
+          $set: {
+            isRead: true
+          }
+        },
+
+        {
+          new: true
+        }
+
+      );
+
+      if (!notification) {
+
+        return res.status(404).json({
+
+          success: false,
+
+          message: "Notification not found"
+
+        });
+
+      }
+
+      return res.status(200).json({
+
+        success: true,
+
+        message: "Notification marked as read",
+
+        notification
+
+      });
+
+    } catch (error) {
+
+      return res.status(500).json({
+
+        success: false,
+
+        message: error.message
+
+      });
+
+    }
+
+  }
+);
+
+
+// =====================================================
+// MARK ALL NOTIFICATIONS AS READ
+// =====================================================
+
+app.patch("/admin/notifications/read-all", async (req, res) => {
+
+  try {
+
+    await Notification.updateMany(
+
+      { isRead: false },
+
+      {
+        $set: {
+          isRead: true
+        }
+      }
+
+    );
+
+    return res.status(200).json({
+
+      success: true,
+
+      message: "All notifications marked as read"
+
+    });
+
+  } catch (error) {
+
+    return res.status(500).json({
+
+      success: false,
+
+      message: error.message
+
+    });
+
+  }
+
+});
+
+
+// =====================================================
+// DELETE NOTIFICATION
+// =====================================================
+
+app.delete("/admin/notifications/:id", async (req, res) => {
+
+  try {
+
+    const notification = await Notification.findByIdAndDelete(
+      req.params.id
+    );
+
+    if (!notification) {
+
+      return res.status(404).json({
+
+        success: false,
+
+        message: "Notification not found"
+
+      });
+
+    }
+
+    return res.status(200).json({
+
+      success: true,
+
+      message: "Notification deleted successfully"
+
+    });
+
+  } catch (error) {
+
+    return res.status(500).json({
+
+      success: false,
+
+      message: error.message
+
+    });
+
+  }
+
+});
+
+
+// =====================================================
+// ADMIN DASHBOARD OVERVIEW API
+// =====================================================
+
+app.get("/admin/dashboard/stats", async (req, res) => {
+  try {
+    // ----------------------------------
+    // 1. BASIC STATISTICS
+    // ----------------------------------
+
+    const [
+      totalPatients,
+      totalDoctors,
+      totalAppointments,
+      pendingAppointments,
+      confirmedAppointments,
+      completedAppointments,
+      cancelledAppointments,
+      totalEmergencyCases,
+      criticalCases,
+      highRiskCases
+    ] = await Promise.all([
+
+      Patient.countDocuments(),
+
+      Doctor.countDocuments(),
+
+      Appointment.countDocuments(),
+
+      Appointment.countDocuments({
+        status: "Pending"
+      }),
+
+      Appointment.countDocuments({
+        status: "Confirmed"
+      }),
+
+      Appointment.countDocuments({
+        status: "Completed"
+      }),
+
+      Appointment.countDocuments({
+        status: "Cancelled"
+      }),
+
+      EmergencyEscalation.countDocuments(),
+
+      EmergencyEscalation.countDocuments({
+        riskLevel: "Critical"
+      }),
+
+      EmergencyEscalation.countDocuments({
+        riskLevel: "High"
+      })
+
+    ]);
+
+
+    // ----------------------------------
+    // 2. MONTHLY APPOINTMENT STATISTICS
+    // ----------------------------------
+
+    const sixMonthsAgo = new Date();
+
+    sixMonthsAgo.setMonth(
+      sixMonthsAgo.getMonth() - 5
+    );
+
+    sixMonthsAgo.setDate(1);
+
+    sixMonthsAgo.setHours(0, 0, 0, 0);
+
+    const monthlyAppointments =
+      await Appointment.aggregate([
+
+        {
+          $match: {
+            createdAt: {
+              $gte: sixMonthsAgo
+            }
+          }
+        },
+
+        {
+          $group: {
+            _id: {
+              $dateToString: {
+                format: "%Y-%m",
+                date: "$createdAt"
+              }
+            },
+
+            total: {
+              $sum: 1
+            }
+          }
+        },
+
+        {
+          $sort: {
+            _id: 1
+          }
+        }
+
+      ]);
+
+
+    // ----------------------------------
+    // 3. MONTHLY PATIENT REGISTRATIONS
+    // ----------------------------------
+
+    const monthlyPatients =
+      await Patient.aggregate([
+
+        {
+          $match: {
+            createdAt: {
+              $gte: sixMonthsAgo
+            }
+          }
+        },
+
+        {
+          $group: {
+            _id: {
+              $dateToString: {
+                format: "%Y-%m",
+                date: "$createdAt"
+              }
+            },
+
+            total: {
+              $sum: 1
+            }
+          }
+        },
+
+        {
+          $sort: {
+            _id: 1
+          }
+        }
+
+      ]);
+
+
+    // ----------------------------------
+    // 4. APPOINTMENT STATUS DISTRIBUTION
+    // ----------------------------------
+
+    const appointmentStatus =
+      await Appointment.aggregate([
+
+        {
+          $group: {
+            _id: "$status",
+
+            total: {
+              $sum: 1
+            }
+          }
+        }
+
+      ]);
+
+
+    // ----------------------------------
+    // 5. DOCTOR SPECIALIZATION
+    // ----------------------------------
+
+    const doctorSpecializations =
+      await Doctor.aggregate([
+
+        {
+          $group: {
+            _id: "$specialization",
+
+            total: {
+              $sum: 1
+            }
+          }
+        },
+
+        {
+          $sort: {
+            total: -1
+          }
+        }
+
+      ]);
+
+
+    // ----------------------------------
+    // 6. RECENT PATIENT REGISTRATIONS
+    // ----------------------------------
+
+    const recentPatients =
+      await Patient.find()
+        .select("-password")
+        .sort({
+          createdAt: -1,
+          _id: -1
+        })
+        .limit(5);
+
+
+    // ----------------------------------
+    // 7. RECENT APPOINTMENTS
+    // ----------------------------------
+
+    const recentAppointments =
+      await Appointment.find()
+        .sort({
+          createdAt: -1
+        })
+        .limit(5);
+
+
+    // ----------------------------------
+    // 8. RECENT EMERGENCY CASES
+    // ----------------------------------
+
+    const recentEmergencies =
+      await EmergencyEscalation.find()
+        .sort({
+          createdAt: -1
+        })
+        .limit(5);
+
+
+    // ----------------------------------
+    // 9. SEND RESPONSE
+    // ----------------------------------
+
+    return res.status(200).json({
+
+      success: true,
+
+      statistics: {
+
+        totalPatients,
+
+        totalDoctors,
+
+        totalAppointments,
+
+        pendingAppointments,
+
+        confirmedAppointments,
+
+        completedAppointments,
+
+        cancelledAppointments,
+
+        totalEmergencyCases,
+
+        criticalCases,
+
+        highRiskCases
+
+      },
+
+      charts: {
+
+        monthlyAppointments,
+
+        monthlyPatients,
+
+        appointmentStatus,
+
+        doctorSpecializations
+
+      },
+
+      recentActivity: {
+
+        recentPatients,
+
+        recentAppointments,
+
+        recentEmergencies
+
+      }
+
+    });
+
+  } catch (error) {
+
+    console.error(
+      "Admin Dashboard API Error:",
+      error
+    );
+
+    return res.status(500).json({
+
+      success: false,
+
+      message: "Unable to load admin dashboard statistics",
+
+      error: error.message
+
+    });
+
+  }
+});
+
+// =====================================================
+// ADMIN - GET ALL PATIENTS
+// =====================================================
+
+app.get("/admin/patients", async (req, res) => {
+  try {
+    const patients = await Patient.find()
+      .select("-password")
+      .sort({ createdAt: -1 })
+      .lean();
+
+    return res.status(200).json({
+      success: true,
+      totalPatients: patients.length,
+      patients,
+    });
+
+  } catch (error) {
+    console.error("Get Patients Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to retrieve patients",
+    });
+  }
+});
+
+
+// =====================================================
+// ADMIN - UPDATE PATIENT
+// =====================================================
+
+app.put("/admin/patients/:patientId", async (req, res) => {
+  try {
+    const { patientId } = req.params;
+
+    const {
+      name,
+      email,
+      phone,
+      age,
+      gender,
+      bloodGroup,
+      medicalHistory,
+    } = req.body;
+
+    const patient = await Patient.findOne({ patientId });
+
+    if (!patient) {
+      return res.status(404).json({
+        success: false,
+        message: "Patient not found",
+      });
+    }
+
+    // Check whether another patient uses this email
+    if (email) {
+      const existingPatient = await Patient.findOne({
+        email: email.trim().toLowerCase(),
+        patientId: { $ne: patientId },
+      });
+
+      if (existingPatient) {
+        return res.status(400).json({
+          success: false,
+          message: "Email already registered to another patient",
+        });
+      }
+    }
+
+    patient.name = name ?? patient.name;
+    patient.email = email
+      ? email.trim().toLowerCase()
+      : patient.email;
+    patient.phone = phone ?? patient.phone;
+    patient.age = age ?? patient.age;
+    patient.gender = gender ?? patient.gender;
+    patient.bloodGroup = bloodGroup ?? patient.bloodGroup;
+    patient.medicalHistory =
+      medicalHistory ?? patient.medicalHistory;
+
+    await patient.save();
+
+    const updatedPatient = patient.toObject();
+    delete updatedPatient.password;
+
+    return res.status(200).json({
+      success: true,
+      message: "Patient updated successfully",
+      patient: updatedPatient,
+    });
+
+  } catch (error) {
+    console.error("Update Patient Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to update patient",
+    });
+  }
+});
+
+
+// =====================================================
+// ADMIN - DELETE PATIENT
+// =====================================================
+
+app.delete("/admin/patients/:patientId", async (req, res) => {
+  try {
+    const { patientId } = req.params;
+
+    const patient = await Patient.findOneAndDelete({
+      patientId,
+    });
+
+    if (!patient) {
+      return res.status(404).json({
+        success: false,
+        message: "Patient not found",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Patient deleted successfully",
+    });
+
+  } catch (error) {
+    console.error("Delete Patient Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to delete patient",
+    });
+  }
+});
+
 
 // =============================================
 // ADMIN - CREATE DOCTOR
@@ -2521,6 +4253,89 @@ app.post("/riskAssessment", async (req, res) => {
 // =============================================
 // ADMIN - GET ALL DOCTORS
 // =============================================
+// =====================================
+// ADMIN - UPDATE DOCTOR
+// =====================================
+
+app.put("/admin/doctors/:doctorId", async (req, res) => {
+  try {
+    const { doctorId } = req.params;
+
+    const {
+      name,
+      email,
+      phone,
+      specialization,
+      qualification,
+      experience,
+      hospital,
+      status,
+      password
+    } = req.body;
+
+    // Find existing doctor
+    const doctor = await Doctor.findOne({ doctorId });
+
+    if (!doctor) {
+      return res.status(404).json({
+        success: false,
+        message: "Doctor not found"
+      });
+    }
+
+    // Check duplicate email
+    if (email && email.toLowerCase() !== doctor.email.toLowerCase()) {
+      const existingDoctor = await Doctor.findOne({
+        email: email.toLowerCase()
+      });
+
+      if (existingDoctor) {
+        return res.status(400).json({
+          success: false,
+          message: "Email already registered with another doctor"
+        });
+      }
+    }
+
+    // Update doctor details
+    doctor.name = name ?? doctor.name;
+    doctor.email = email
+      ? email.toLowerCase().trim()
+      : doctor.email;
+
+    doctor.phone = phone ?? doctor.phone;
+    doctor.specialization = specialization ?? doctor.specialization;
+    doctor.qualification = qualification ?? doctor.qualification;
+    doctor.experience = experience ?? doctor.experience;
+    doctor.hospital = hospital ?? doctor.hospital;
+    doctor.status = status ?? doctor.status;
+
+    // Update password only when a new password is provided
+    if (password && password.trim()) {
+      doctor.password = password.trim();
+    }
+
+    await doctor.save();
+
+    const updatedDoctor = doctor.toObject();
+    delete updatedDoctor.password;
+
+    return res.status(200).json({
+      success: true,
+      message: "Doctor updated successfully",
+      doctor: updatedDoctor
+    });
+
+  } catch (error) {
+    console.error("Update Doctor Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to update doctor",
+      error: error.message
+    });
+  }
+});
 
 app.get("/admin/doctors", async (req, res) => {
   try {
