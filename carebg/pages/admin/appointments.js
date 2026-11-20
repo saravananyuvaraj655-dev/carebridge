@@ -1371,7 +1371,6 @@ export default function AdminAppointments() {
                 "&::-webkit-scrollbar": {
                   height: 7,
                 },
-
                 "&::-webkit-scrollbar-thumb": {
                   bgcolor: "#CBD5E1",
                   borderRadius: 10,

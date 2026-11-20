@@ -185,6 +185,116 @@ const OfflineAssessment =
     offlineAssessmentSchema
   );
 
+
+  // =============================================
+// CONSULTATION SCHEMA
+// =============================================
+
+const consultationSchema = new mongoose.Schema(
+  {
+    // Appointment Reference
+    appointmentId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Appointment",
+      required: true
+    },
+
+    // Patient Information
+    patientId: {
+      type: String,
+      required: true
+    },
+
+    patientName: {
+      type: String,
+      required: true
+    },
+
+    // Doctor Information
+    doctorId: {
+      type: String,
+      required: true
+    },
+
+    doctorName: {
+      type: String,
+      required: true
+    },
+
+    specialization: String,
+
+    // Consultation Information
+    consultationDate: {
+      type: Date,
+      default: Date.now
+    },
+
+    diagnosis: {
+      type: String,
+      default: ""
+    },
+
+    symptoms: {
+      type: String,
+      default: ""
+    },
+
+    consultationNotes: {
+      type: String,
+      default: ""
+    },
+
+    // Prescription Information
+    prescription: [
+      {
+        medicineName: {
+          type: String,
+          required: true
+        },
+
+        dosage: String,
+
+        frequency: String,
+
+        duration: String,
+
+        instructions: String
+      }
+    ],
+
+    // Follow-up
+    followUpDate: {
+      type: Date,
+      default: null
+    },
+
+    doctorInstructions: {
+      type: String,
+      default: ""
+    },
+
+    // Status
+    status: {
+      type: String,
+      enum: [
+        "Scheduled",
+        "In Progress",
+        "Completed",
+        "Cancelled"
+      ],
+      default: "Scheduled"
+    }
+  },
+  {
+    timestamps: true
+  }
+);
+
+const Consultation = mongoose.model(
+  "Consultation",
+  consultationSchema
+);
+
 const doctorSchema = new mongoose.Schema({
   doctorId: {  type: String, unique: true},
   name: {   type: String,required: true},
@@ -612,7 +722,235 @@ app.patch("/admin/appointments/:id", async (req, res) => {
     });
   }
 });
+// =============================================
+// PATIENT CONSULTATION HISTORY
+// =============================================
+// =============================================
+// CREATE CONSULTATION
+// =============================================
 
+app.post("/consultations", async (req, res) => {
+  try {
+
+    const {
+      appointmentId,
+      diagnosis,
+      symptoms,
+      consultationNotes,
+      prescription,
+      followUpDate,
+      doctorInstructions
+    } = req.body;
+
+    if (!appointmentId) {
+      return res.status(400).json({
+        success: false,
+        message: "Appointment ID is required"
+      });
+    }
+
+    const lastLogin = await LoginLog
+      .findOne({ role: "doctor" })
+      .sort({ createdAt: -1 });
+
+    if (!lastLogin || !lastLogin.DoctorId) {
+      return res.status(401).json({
+        success: false,
+        message: "Doctor login not found"
+      });
+    }
+
+    const appointment = await Appointment.findOne({
+      _id: appointmentId,
+      "doctor.doctorId": lastLogin.DoctorId
+    });
+
+    if (!appointment) {
+      return res.status(404).json({
+        success: false,
+        message: "Appointment not found for this doctor"
+      });
+    }
+
+    if (
+      ["Completed", "Cancelled"].includes(appointment.status)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "This appointment cannot be consulted"
+      });
+    }
+
+    const existingConsultation = await Consultation.findOne({
+      appointmentId
+    });
+
+    if (existingConsultation) {
+      return res.status(409).json({
+        success: false,
+        message: "Consultation already exists"
+      });
+    }
+
+    const consultation = new Consultation({
+
+      appointmentId,
+
+      patientId: appointment.patientId,
+      patientName: appointment.patientName,
+
+      doctorId: lastLogin.DoctorId,
+      doctorName: lastLogin.name,
+
+      specialization:
+        appointment.doctor.specialization,
+
+      diagnosis: diagnosis || "",
+      symptoms: symptoms || "",
+      consultationNotes: consultationNotes || "",
+
+      prescription: prescription || [],
+
+      followUpDate: followUpDate || null,
+
+      doctorInstructions: doctorInstructions || "",
+
+      status: "Completed"
+
+    });
+
+    const savedConsultation =
+      await consultation.save();
+
+    appointment.status = "Completed";
+
+    await appointment.save();
+
+    return res.status(201).json({
+      success: true,
+      message: "Consultation completed successfully",
+      consultation: savedConsultation
+    });
+
+  } catch (error) {
+
+    console.error("Consultation Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to create consultation",
+      error: error.message
+    });
+
+  }
+});
+
+app.get("/consultations/patient", async (req, res) => {
+  try {
+
+    const lastLogin = await LoginLog
+      .findOne({ role: "patient" })
+      .sort({ createdAt: -1 });
+
+    if (!lastLogin || !lastLogin.PatientId) {
+      return res.status(401).json({
+        success: false,
+        message: "Patient login not found"
+      });
+    }
+
+    const consultations = await Consultation
+      .find({
+        patientId: lastLogin.PatientId
+      })
+      .sort({ consultationDate: -1 });
+
+    return res.status(200).json({
+      success: true,
+      totalConsultations: consultations.length,
+      consultations
+    });
+
+  } catch (error) {
+
+    return res.status(500).json({
+      success: false,
+      message: error.message
+    });
+
+  }
+});
+// =============================================
+// DOCTOR CONSULTATION LIST
+// =============================================
+
+app.get("/consultations/doctor", async (req, res) => {
+  try {
+
+    const lastLogin = await LoginLog
+      .findOne({ role: "doctor" })
+      .sort({ createdAt: -1 });
+
+    if (!lastLogin || !lastLogin.DoctorId) {
+      return res.status(401).json({
+        success: false,
+        message: "Doctor login not found"
+      });
+    }
+
+    const consultations = await Consultation
+      .find({
+        doctorId: lastLogin.DoctorId
+      })
+      .sort({ consultationDate: -1 });
+
+    return res.status(200).json({
+      success: true,
+      totalConsultations: consultations.length,
+      consultations
+    });
+
+  } catch (error) {
+
+    return res.status(500).json({
+      success: false,
+      message: error.message
+    });
+
+  }
+});
+// =============================================
+// CONSULTATION DETAILS
+// =============================================
+
+app.get("/consultations/:id", async (req, res) => {
+  try {
+
+    const consultation = await Consultation.findById(
+      req.params.id
+    );
+
+    if (!consultation) {
+      return res.status(404).json({
+        success: false,
+        message: "Consultation not found"
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      consultation
+    });
+
+  } catch (error) {
+
+    return res.status(500).json({
+      success: false,
+      message: error.message
+    });
+
+  }
+});
 
 // -----------------------------------------------------
 // GET SINGLE APPOINTMENT
@@ -3766,266 +4104,238 @@ const mediumRiskDiseases = [
 // =====================================================
 // CREATE / CONFIRM APPOINTMENT
 // =====================================================
+// =============================================
+// BOOK PATIENT APPOINTMENT
+// =============================================
 
 app.post("/appointments", async (req, res) => {
-
   try {
-
-    console.log("\n======================================");
-    console.log("📅 APPOINTMENT REQUEST");
-    console.log("======================================");
 
     const {
       disease,
       specialist,
-
       hospital,
       doctor,
+      appointmentDate,
+      appointmentTime,
+      patientLocation,
+      notes
+    } = req.body;
+
+    // GET LATEST PATIENT LOGIN
+    const lastLogin = await LoginLog
+      .findOne({ role: "patient" })
+      .sort({ createdAt: -1 });
+
+    if (!lastLogin || !lastLogin.PatientId) {
+      return res.status(401).json({
+        success: false,
+        message: "Patient login not found"
+      });
+    }
+
+    // VALIDATION
+    if (!hospital?.name) {
+      return res.status(400).json({
+        success: false,
+        message: "Please select a hospital"
+      });
+    }
+
+    if (!doctor?.name || !doctor?.doctorId) {
+      return res.status(400).json({
+        success: false,
+        message: "Please select a valid doctor"
+      });
+    }
+
+    if (!appointmentDate || !appointmentTime) {
+      return res.status(400).json({
+        success: false,
+        message: "Appointment date and time are required"
+      });
+    }
+
+    // CHECK DOCTOR AVAILABILITY
+    const existingAppointment = await Appointment.findOne({
+      "doctor.doctorId": doctor.doctorId,
+      appointmentDate,
+      appointmentTime,
+      status: {
+        $in: ["Pending", "Confirmed"]
+      }
+    });
+
+    if (existingAppointment) {
+      return res.status(409).json({
+        success: false,
+        message: "Doctor is already booked for this time"
+      });
+    }
+
+    // CREATE APPOINTMENT
+    const appointment = new Appointment({
+
+      patientId: lastLogin.PatientId,
+
+      patientName: lastLogin.name,
+
+      disease: disease || "General Consultation",
+
+      specialist: specialist || "General Physician",
+
+      hospital: {
+        name: hospital.name,
+        address: hospital.address || "Address unavailable",
+        latitude: hospital.latitude || null,
+        longitude: hospital.longitude || null
+      },
+
+      doctor: {
+        doctorId: doctor.doctorId,
+        name: doctor.name,
+        specialization:
+          doctor.specialization || specialist || "General Physician"
+      },
 
       appointmentDate,
       appointmentTime,
 
-      patientLocation,
+      patientLocation: {
+        latitude: patientLocation?.latitude || null,
+        longitude: patientLocation?.longitude || null
+      },
 
-      notes,
-    } = req.body;
+      status: "Confirmed",
 
-    const lastlogin=LoginLog.findOne().sort({ _id: -1 });
-    // =================================================
-    // VALIDATION
-    // =================================================
-
-    if (!lastlogin) {
-      return res.status(400).json({
-        success: false,
-        message: "Patient ID is required.",
-      });
-    }
-    if (!hospital || !hospital.name) {
-      return res.status(400).json({
-        success: false,
-        message: "Please select a hospital.",
-      });
-    }
-
-    if (!doctor || !doctor.name) {
-      return res.status(400).json({
-        success: false,
-        message: "Please select a doctor.",
-      });
-    }
-
-    if (!appointmentDate) {
-      return res.status(400).json({
-        success: false,
-        message: "Please select an appointment date.",
-      });
-    }
-
-    if (!appointmentTime) {
-      return res.status(400).json({
-        success: false,
-        message: "Please select an appointment time.",
-      });
-    }
-
-
-    // =================================================
-    // CHECK DOCTOR AVAILABILITY
-    // =================================================
-
-    const existingAppointment =
-      await Appointment.findOne({
-
-        "doctor.name": doctor.name,
-
-        appointmentDate:
-          appointmentDate,
-
-        appointmentTime:
-          appointmentTime,
-
-        status: {
-          $in: [
-            "Pending",
-            "Confirmed",
-          ],
-        },
-
-      });
-
-
-    if (existingAppointment) {
-
-      return res.status(409).json({
-
-        success: false,
-
-        message:
-          "This doctor is already booked for the selected date and time. Please choose another time.",
-
-      });
-
-    }
-
-
-    // =================================================
-    // CREATE APPOINTMENT
-    // =================================================
-
-    const appointment = new Appointment({
-        patientId: lastlogin.patientId,
-        patientName: lastlogin.patientName,
-        disease:
-          disease ||
-          "General Consultation",
-
-
-        specialist:
-          specialist ||
-          "General Physician",
-        hospital: {
-
-          name:
-            hospital.name,
-
-          address:
-            hospital.address ||
-            "Address unavailable",
-
-          latitude:
-            hospital.latitude || null,
-
-          longitude:
-            hospital.longitude || null,
-
-        },
-
-
-        doctor: {
-
-          name:
-            doctor.name,
-
-          specialization:
-            doctor.specialization ||
-            specialist ||
-            "General Physician",
-
-        },
-
-
-        appointmentDate,
-
-        appointmentTime,
-
-
-        patientLocation: {
-
-          latitude:
-            patientLocation?.latitude ||
-            null,
-
-          longitude:
-            patientLocation?.longitude ||
-            null,
-
-        },
-
-
-        status:
-          "Confirmed",
-
-
-        notes:
-          notes || "",
-
-      });
-
-
-    // =================================================
-    // SAVE TO MONGODB
-    // =================================================
-
-    const savedAppointment =
-      await appointment.save();
-
-
-    console.log(
-      "✅ APPOINTMENT CONFIRMED"
-    );
-
-    console.log(
-      "Patient:",
-      savedAppointment.patientName
-    );
-
-    console.log(
-      "Hospital:",
-      savedAppointment.hospital.name
-    );
-
-    console.log(
-      "Doctor:",
-      savedAppointment.doctor.name
-    );
-
-    console.log(
-      "Date:",
-      savedAppointment.appointmentDate
-    );
-
-    console.log(
-      "Time:",
-      savedAppointment.appointmentTime
-    );
-
-    console.log(
-      "======================================"
-    );
-
-
-    // =================================================
-    // SEND RESPONSE TO FRONTEND
-    // =================================================
-
-    return res.status(201).json({
-
-      success: true,
-
-      message:
-        "Appointment confirmed successfully.",
-
-      appointment:
-        savedAppointment,
+      notes: notes || ""
 
     });
 
+    const savedAppointment = await appointment.save();
+
+    return res.status(201).json({
+      success: true,
+      message: "Appointment booked successfully",
+      appointment: savedAppointment
+    });
 
   } catch (error) {
 
-    console.error(
-      "❌ APPOINTMENT ERROR:"
-    );
-
-    console.error(error);
-
+    console.error("Appointment Booking Error:", error);
 
     return res.status(500).json({
-
       success: false,
-
-      message:
-        "Failed to confirm appointment.",
-
-      error:
-        error.message,
-
+      message: "Failed to book appointment",
+      error: error.message
     });
 
   }
-
 });
+
+// =============================================
+// GET PATIENT APPOINTMENTS
+// =============================================
+
+app.get("/appointments/patient", async (req, res) => {
+  try {
+
+    const lastLogin = await LoginLog
+      .findOne({ role: "patient" })
+      .sort({ createdAt: -1 });
+
+    if (!lastLogin || !lastLogin.PatientId) {
+      return res.status(401).json({
+        success: false,
+        message: "Patient login not found"
+      });
+    }
+
+    const appointments = await Appointment
+      .find({
+        patientId: lastLogin.PatientId
+      })
+      .sort({ createdAt: -1 });
+
+    return res.status(200).json({
+      success: true,
+      totalAppointments: appointments.length,
+      appointments
+    });
+
+  } catch (error) {
+
+    console.error("Fetch Appointments Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to retrieve appointments"
+    });
+
+  }
+});
+
+// =============================================
+// CANCEL PATIENT APPOINTMENT
+// =============================================
+
+app.patch("/appointments/:id/cancel", async (req, res) => {
+  try {
+
+    const lastLogin = await LoginLog
+      .findOne({ role: "patient" })
+      .sort({ createdAt: -1 });
+
+    if (!lastLogin || !lastLogin.PatientId) {
+      return res.status(401).json({
+        success: false,
+        message: "Patient login not found"
+      });
+    }
+
+    const appointment = await Appointment.findOne({
+      _id: req.params.id,
+      patientId: lastLogin.PatientId
+    });
+
+    if (!appointment) {
+      return res.status(404).json({
+        success: false,
+        message: "Appointment not found"
+      });
+    }
+
+    if (
+      !["Pending", "Confirmed"].includes(appointment.status)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot cancel an appointment with ${appointment.status} status`
+      });
+    }
+
+    appointment.status = "Cancelled";
+
+    await appointment.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Appointment cancelled successfully",
+      appointment
+    });
+
+  } catch (error) {
+
+    console.error("Cancel Appointment Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to cancel appointment"
+    });
+
+  }
+});
+
 
 // Save a patient's health assessment
 app.post("/api/health-assessments", async (req, res) => {
@@ -4614,26 +4924,31 @@ function calculateDistance(
 // =====================================================
 // NEARBY HOSPITALS
 // =====================================================
+// =====================================================
+// NEARBY HOSPITALS API
+// =====================================================
 
 app.get("/nearbyHospitals", async (req, res) => {
+
+  const startTime = Date.now();
 
   try {
 
     const latitude = parseFloat(req.query.latitude);
     const longitude = parseFloat(req.query.longitude);
 
-    console.log("======================================");
-    console.log("🏥 NEARBY HOSPITAL SEARCH");
+    console.log("\n======================================");
+    console.log("NEARBY HOSPITAL SEARCH");
     console.log("Latitude:", latitude);
     console.log("Longitude:", longitude);
 
-    // =================================================
+    // -----------------------------------------------
     // VALIDATE GPS
-    // =================================================
+    // -----------------------------------------------
 
     if (
-      Number.isNaN(latitude) ||
-      Number.isNaN(longitude) ||
+      !Number.isFinite(latitude) ||
+      !Number.isFinite(longitude) ||
       latitude < -90 ||
       latitude > 90 ||
       longitude < -180 ||
@@ -4642,187 +4957,134 @@ app.get("/nearbyHospitals", async (req, res) => {
 
       return res.status(400).json({
         success: false,
+        hospitals: [],
         message: "Invalid latitude or longitude"
       });
 
     }
 
+    // -----------------------------------------------
+    // SEARCH RADIUS: 10 KM
+    // -----------------------------------------------
 
-    // =================================================
-    // SEARCH 50 KM
-    // =================================================
+    const radius = 10000;
 
-    const radius = 50000;
-
-
-    // =================================================
+    // -----------------------------------------------
     // OVERPASS QUERY
-    // =================================================
+    // -----------------------------------------------
 
     const query = `
-      [out:json][timeout:60];
+      [out:json][timeout:25];
 
       (
         nwr["amenity"="hospital"]
           (around:${radius},${latitude},${longitude});
 
-        nwr["amenity"="clinic"]
-          (around:${radius},${latitude},${longitude});
-
-        nwr["amenity"="doctors"]
-          (around:${radius},${latitude},${longitude});
-
         nwr["healthcare"="hospital"]
-          (around:${radius},${latitude},${longitude});
-
-        nwr["healthcare"="clinic"]
-          (around:${radius},${latitude},${longitude});
-
-        nwr["healthcare"="centre"]
-          (around:${radius},${latitude},${longitude});
-
-        nwr["healthcare"="doctor"]
           (around:${radius},${latitude},${longitude});
       );
 
       out center tags;
     `;
 
-
-    // =================================================
+    // -----------------------------------------------
     // OVERPASS SERVERS
-    // =================================================
+    // -----------------------------------------------
 
     const servers = [
-
       "https://overpass.private.coffee/api/interpreter",
-
       "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
-
       "https://overpass-api.de/api/interpreter"
-
     ];
-
 
     let data = null;
 
-
-    // =================================================
+    // -----------------------------------------------
     // TRY SERVERS
-    // =================================================
+    // -----------------------------------------------
 
     for (const server of servers) {
 
+      const controller = new AbortController();
+
+      const timeoutId = setTimeout(() => {
+        controller.abort();
+      }, 30000);
+
       try {
 
-        console.log(
-          "Trying Overpass server:",
-          server
-        );
+        console.log("Trying:", server);
 
+        const response = await fetch(server, {
 
-        const response = await fetch(
-          server,
-          {
+          method: "POST",
 
-            method: "POST",
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded",
+            "User-Agent": "CareBridge/1.0",
+            "Accept": "application/json"
+          },
 
-            headers: {
+          body: "data=" + encodeURIComponent(query),
 
-              "Content-Type":
-                "application/x-www-form-urlencoded",
+          signal: controller.signal
 
-              "User-Agent":
-                "CareBridge/1.0 (Healthcare Appointment Application)",
+        });
 
-              "Referer":
-                "http://localhost:3000/",
-
-              "Accept":
-                "application/json"
-
-            },
-
-            body:
-              "data=" +
-              encodeURIComponent(query)
-
-          }
-        );
-
-
-        console.log(
-          "HTTP Status:",
-          response.status
-        );
-
+        console.log("HTTP Status:", response.status);
 
         if (!response.ok) {
 
-          console.log(
-            `❌ Server rejected request: ${response.status}`
-          );
+          console.log("Server failed:", response.status);
 
           continue;
 
         }
 
-
-        data =
-          await response.json();
-
-
-        console.log(
-          "✅ Overpass response received"
-        );
-
-
-        console.log(
-          "Facilities found:",
-          data.elements?.length || 0
-        );
-
+        const result = await response.json();
 
         if (
-          data.elements &&
-          data.elements.length > 0
+          Array.isArray(result.elements) &&
+          result.elements.length > 0
         ) {
+
+          data = result;
+
+          console.log(
+            "Facilities found:",
+            result.elements.length
+          );
 
           break;
 
+        }
+
+        // Preserve a valid empty response
+        if (Array.isArray(result.elements)) {
+          data = result;
         }
 
       }
 
       catch (error) {
 
-        console.log(
-          "❌ Overpass server failed:",
-          server
-        );
+        console.log("Overpass error:", error.message);
 
-        console.log(
-          error.message
-        );
+      }
+
+      finally {
+
+        clearTimeout(timeoutId);
 
       }
 
     }
 
+    // -----------------------------------------------
+    // CHECK RESPONSE
+    // -----------------------------------------------
 
-    // =================================================
-    // NO RESPONSE
-    // =================================================
-
-    if (
-      !data ||
-      !Array.isArray(data.elements)
-    ) {
-
-      console.log(
-        "❌ All Overpass servers failed."
-      );
-
+    if (!data || !Array.isArray(data.elements)) {
 
       return res.status(503).json({
 
@@ -4830,353 +5092,175 @@ app.get("/nearbyHospitals", async (req, res) => {
 
         hospitals: [],
 
-        message:
-          "Nearby hospital service is temporarily unavailable. Please try again."
+        message: "Hospital service is temporarily unavailable."
 
       });
 
     }
 
+    // -----------------------------------------------
+    // CONVERT HOSPITAL DATA
+    // -----------------------------------------------
 
-    // =================================================
-    // CONVERT RESULTS
-    // =================================================
+    let hospitals = data.elements.map((place) => {
 
-    let hospitals = data.elements
-
-      .map((place) => {
-
-        const placeLat =
-          place.lat ??
-          place.center?.lat;
-
-        const placeLng =
-          place.lon ??
-          place.center?.lon;
-
-
-        // Skip places without coordinates
-
-        if (
-          placeLat == null ||
-          placeLng == null
-        ) {
-
-          return null;
-
-        }
-
-
-        // =================================================
-        // DISTANCE
-        // =================================================
-
-        const distance =
-          calculateDistance(
-
-            latitude,
-            longitude,
-
-            placeLat,
-            placeLng
-
-          );
-
-
-        const tags =
-          place.tags || {};
-
-
-        // =================================================
-        // NAME
-        // =================================================
-
-        const name =
-
-          tags.name ||
-
-          tags["name:en"] ||
-
-          tags["official_name"] ||
-
-          "Healthcare Facility";
-
-
-        // =================================================
-        // ADDRESS
-        // =================================================
-
-        const address =
-
-          tags["addr:full"] ||
-
-          [
-
-            tags["addr:housenumber"],
-
-            tags["addr:street"],
-
-            tags["addr:city"]
-
-          ]
-
-            .filter(Boolean)
-
-            .join(", ") ||
-
-          tags["addr:city"] ||
-
-          "Address unavailable";
-
-
-        // =================================================
-        // PHONE
-        // =================================================
-
-        const phone =
-
-          tags.phone ||
-
-          tags["contact:phone"] ||
-
-          "";
-
-
-        // =================================================
-        // WEBSITE
-        // =================================================
-
-        const website =
-
-          tags.website ||
-
-          tags["contact:website"] ||
-
-          "";
-
-
-        // =================================================
-        // TYPE
-        // =================================================
-
-        let type =
-          "Healthcare Facility";
-
-
-        if (
-
-          tags.amenity === "hospital" ||
-
-          tags.healthcare === "hospital"
-
-        ) {
-
-          type = "Hospital";
-
-        }
-
-        else if (
-
-          tags.amenity === "clinic" ||
-
-          tags.healthcare === "clinic"
-
-        ) {
-
-          type = "Clinic";
-
-        }
-
-        else if (
-
-          tags.amenity === "doctors" ||
-
-          tags.healthcare === "doctor"
-
-        ) {
-
-          type =
-            "Doctor / Medical Centre";
-
-        }
-
-        else if (
-
-          tags.healthcare === "centre"
-
-        ) {
-
-          type =
-            "Health Centre";
-
-        }
-
-
-        return {
-
-          id:
-            `${place.type}-${place.id}`,
-
-          name,
-
-          type,
-
-          address,
-
-          phone,
-
-          website,
-
-          latitude:
-            placeLat,
-
-          longitude:
-            placeLng,
-
-          distance:
-            Number(
-              distance.toFixed(2)
-            )
-
-        };
-
-      })
-
-      .filter(Boolean);
-
-
-    // =================================================
-    // SORT NEAREST FIRST
-    // =================================================
-
-    hospitals.sort(
-      (a, b) =>
-        a.distance -
-        b.distance
-    );
-
-
-    // =================================================
-    // REMOVE DUPLICATES
-    // =================================================
-
-    const uniqueHospitals = [];
-
-    const seen = new Set();
-
-
-    for (
-      const hospital of hospitals
-    ) {
-
-      const key =
-
-        `${hospital.name.toLowerCase()}-${hospital.latitude.toFixed(5)}-${hospital.longitude.toFixed(5)}`;
-
+      const placeLat = place.lat ?? place.center?.lat;
+      const placeLng = place.lon ?? place.center?.lon;
 
       if (
-        !seen.has(key)
+        placeLat == null ||
+        placeLng == null
       ) {
-
-        seen.add(key);
-
-        uniqueHospitals.push(
-          hospital
-        );
-
+        return null;
       }
 
-    }
+      const tags = place.tags || {};
 
+      const name =
+        tags.name ||
+        tags["name:en"] ||
+        tags.official_name ||
+        "Healthcare Facility";
 
-    // =================================================
-    // TOP 10
-    // =================================================
-
-    hospitals =
-      uniqueHospitals
-        .sort(
-          (a, b) =>
-            a.distance -
-            b.distance
-        )
-        .slice(0, 10);
-
-
-    // =================================================
-    // NO HOSPITALS
-    // =================================================
-
-    if (
-      hospitals.length === 0
-    ) {
-
-      console.log(
-        "⚠️ No healthcare facilities found."
+      const distance = calculateDistance(
+        latitude,
+        longitude,
+        placeLat,
+        placeLng
       );
 
+      const address =
+        tags["addr:full"] ||
+        [
+          tags["addr:housenumber"],
+          tags["addr:street"],
+          tags["addr:city"]
+        ].filter(Boolean).join(", ") ||
+        tags["addr:city"] ||
+        "Address unavailable";
 
-      return res.json({
+      const phone =
+        tags.phone ||
+        tags["contact:phone"] ||
+        "";
 
-        success: true,
+      const website =
+        tags.website ||
+        tags["contact:website"] ||
+        "";
 
-        hospitals: [],
+      let type = "Healthcare Facility";
 
-        searchedRadius: 50,
+      if (
+        tags.amenity === "hospital" ||
+        tags.healthcare === "hospital"
+      ) {
+        type = "Hospital";
+      }
 
-        message:
-          "No mapped hospitals or healthcare facilities were found within 50 km."
+      return {
 
-      });
+        id: `${place.type}-${place.id}`,
+
+        name,
+
+        type,
+
+        address,
+
+        phone,
+
+        website,
+
+        latitude: placeLat,
+
+        longitude: placeLng,
+
+        distance: Number(distance.toFixed(2))
+
+      };
+
+    }).filter(Boolean);
+
+    // -----------------------------------------------
+    // SORT BY DISTANCE
+    // -----------------------------------------------
+
+    hospitals.sort(
+      (a, b) => a.distance - b.distance
+    );
+
+    // -----------------------------------------------
+    // REMOVE DUPLICATES
+    // -----------------------------------------------
+
+    const uniqueHospitals = [];
+    const seen = new Set();
+
+    for (const hospital of hospitals) {
+
+      const key =
+        `${hospital.name.toLowerCase()}-${hospital.latitude.toFixed(5)}-${hospital.longitude.toFixed(5)}`;
+
+      if (!seen.has(key)) {
+
+        seen.add(key);
+        uniqueHospitals.push(hospital);
+
+      }
 
     }
 
+    // -----------------------------------------------
+    // TOP 10
+    // -----------------------------------------------
 
-    // =================================================
-    // SUCCESS
-    // =================================================
+    hospitals = uniqueHospitals.slice(0, 10);
+
+    // -----------------------------------------------
+    // LOG RESULTS
+    // -----------------------------------------------
 
     console.log(
-      `✅ Found ${hospitals.length} nearby healthcare facilities`
+      `Found ${hospitals.length} hospitals`
     );
 
+    hospitals.forEach((hospital, index) => {
 
-    hospitals.forEach(
-      (hospital, index) => {
+      console.log(
+        `${index + 1}. ${hospital.name} - ${hospital.distance} km`
+      );
 
-        console.log(
+    });
 
-          `${index + 1}. ${hospital.name} - ${hospital.distance} km`
-
-        );
-
-      }
+    console.log(
+      "Processing time:",
+      Date.now() - startTime,
+      "ms"
     );
 
+    // -----------------------------------------------
+    // SEND RESPONSE
+    // -----------------------------------------------
 
-    return res.json({
+    return res.status(200).json({
 
       success: true,
 
       hospitals,
 
-      searchedRadius: 50,
+      searchedRadius: 10,
 
       message:
         `Found ${hospitals.length} nearby healthcare facilities.`
 
     });
 
-
   }
 
   catch (error) {
 
-    console.error(
-      "❌ Nearby hospital error:",
-      error
-    );
-
+    console.error("Nearby Hospital Error:", error);
 
     return res.status(500).json({
 
@@ -5184,11 +5268,9 @@ app.get("/nearbyHospitals", async (req, res) => {
 
       hospitals: [],
 
-      message:
-        "Unable to load nearby hospitals.",
+      message: "Unable to load nearby hospitals.",
 
-      error:
-        error.message
+      error: error.message
 
     });
 

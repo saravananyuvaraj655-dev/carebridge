@@ -64,6 +64,12 @@ const quickActions = [
     color: "#ECFAF8",
     route: "/followup",
   },
+  {
+  title: "My\nAppointments",
+  icon: <EventAvailableIcon sx={{ fontSize: 35, color: "#1976d2" }} />,
+  color: "#EEF5FF",
+  route: "/Myappointments",
+},
 ];
   useEffect(() => { fetchPatient(); }, []);
 

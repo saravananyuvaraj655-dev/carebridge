@@ -1,36 +1,21 @@
 import { useEffect, useState } from "react";
 import axios from "axios";
+import { useRouter } from "next/router";
 
 import {
   Box,
   Card,
-  CardContent,
   Typography,
   TextField,
   Button,
-  Grid,
   Avatar,
   Chip,
   CircularProgress,
   Divider,
   Alert,
   Snackbar,
-  MenuItem,} from "@mui/material";
-
-import {
-  Person,
-  Edit,
-  Save,
-  Cancel,
-  Email,
-  Phone,
-  Bloodtype,
-  MedicalInformation,
-  Badge,
-  ArrowBack,
-} from "@mui/icons-material";
-
-import { useRouter } from "next/router";
+  MenuItem,
+} from "@mui/material";
 
 const API = "http://localhost:5000";
 
@@ -50,10 +35,7 @@ export default function PatientProfile() {
     severity: "success",
   });
 
-  // =====================================
-  // FETCH PATIENT PROFILE
-  // =====================================
-
+  // FETCH PROFILE
   const fetchProfile = async () => {
     try {
       const res = await axios.get(
@@ -65,13 +47,11 @@ export default function PatientProfile() {
         setFormData(res.data.patient);
       }
     } catch (error) {
-      console.error("Profile Fetch Error:", error);
-
       setNotification({
         open: true,
         message:
           error.response?.data?.message ||
-          "Unable to load patient profile",
+          "Unable to load profile",
         severity: "error",
       });
     } finally {
@@ -83,10 +63,7 @@ export default function PatientProfile() {
     fetchProfile();
   }, []);
 
-  // =====================================
-  // HANDLE INPUT CHANGES
-  // =====================================
-
+  // HANDLE INPUT
   const handleChange = (e) => {
     setFormData({
       ...formData,
@@ -94,11 +71,30 @@ export default function PatientProfile() {
     });
   };
 
-  // =====================================
-  // UPDATE PATIENT PROFILE
-  // =====================================
-
+  // SAVE PROFILE
   const handleSave = async () => {
+    if (!formData.name?.trim()) {
+      setNotification({
+        open: true,
+        message: "Name is required",
+        severity: "error",
+      });
+      return;
+    }
+
+    if (
+      formData.age !== "" &&
+      (Number(formData.age) < 0 ||
+        Number(formData.age) > 120)
+    ) {
+      setNotification({
+        open: true,
+        message: "Enter a valid age",
+        severity: "error",
+      });
+      return;
+    }
+
     try {
       setSaving(true);
 
@@ -115,31 +111,30 @@ export default function PatientProfile() {
       );
 
       if (res.data.success) {
-        setPatient(res.data.patient);
-        setFormData(res.data.patient);
+        const updatedPatient = res.data.patient;
 
-        // Update locally stored patient details
+        setPatient(updatedPatient);
+        setFormData(updatedPatient);
+
         localStorage.setItem(
           "patient",
-          JSON.stringify(res.data.patient)
+          JSON.stringify(updatedPatient)
         );
 
         localStorage.setItem(
           "user",
-          JSON.stringify(res.data.patient)
+          JSON.stringify(updatedPatient)
         );
 
         setEditing(false);
 
         setNotification({
           open: true,
-          message: "Profile updated successfully!",
+          message: "Profile updated successfully",
           severity: "success",
         });
       }
     } catch (error) {
-      console.error("Profile Update Error:", error);
-
       setNotification({
         open: true,
         message:
@@ -152,31 +147,32 @@ export default function PatientProfile() {
     }
   };
 
-  // =====================================
-  // CANCEL EDITING
-  // =====================================
-
+  // CANCEL EDIT
   const handleCancel = () => {
     setFormData(patient);
     setEditing(false);
   };
 
+  // LOADING
   if (loading) {
     return (
       <Box
-        minHeight="100vh"
-        display="flex"
-        justifyContent="center"
-        alignItems="center"
+        sx={{
+          minHeight: "100vh",
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "center",
+        }}
       >
-        <CircularProgress size={55} />
+        <CircularProgress size={45} />
       </Box>
     );
   }
 
+  // PROFILE NOT FOUND
   if (!patient) {
     return (
-      <Box p={4}>
+      <Box sx={{ p: 4 }}>
         <Alert severity="error">
           Patient profile could not be loaded.
         </Alert>
@@ -191,14 +187,15 @@ export default function PatientProfile() {
     );
   }
 
-  // =====================================
-  // REUSABLE FIELD COMPONENT
-  // =====================================
-
-  const inputStyle = {
+  // FIELD STYLE
+  const fieldStyle = {
     "& .MuiOutlinedInput-root": {
       borderRadius: 2,
       backgroundColor: editing ? "#FFFFFF" : "#F5F8FC",
+    },
+
+    "& .MuiInputLabel-root": {
+      fontWeight: 500,
     },
   };
 
@@ -206,321 +203,409 @@ export default function PatientProfile() {
     <Box
       sx={{
         minHeight: "100vh",
-        background: "#F4F7FB",
-        p: { xs: 2, md: 4 },
+        background: "#F3F6FB",
+        py: { xs: 3, md: 5 },
+        px: { xs: 2, md: 4 },
       }}
     >
-      {/* HEADER */}
-
       <Box
-        display="flex"
-        justifyContent="space-between"
-        alignItems="center"
-        flexWrap="wrap"
-        gap={2}
-        mb={4}
+        sx={{
+          maxWidth: "1350px",
+          mx: "auto",
+        }}
       >
-        <Box display="flex" alignItems="center" gap={2}>
-          <Button
-            variant="outlined"
-            startIcon={<ArrowBack />}
-            onClick={() => router.push("/patientdash")}
-            sx={{ borderRadius: 2 }}
-          >
-            Dashboard
-          </Button>
 
+        {/* HEADER */}
+
+        <Box
+          sx={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: { xs: "flex-start", md: "center" },
+            flexDirection: { xs: "column", md: "row" },
+            gap: 2,
+            mb: 4,
+          }}
+        >
           <Box>
+            <Button
+              variant="outlined"
+              onClick={() => router.push("/patientdash")}
+              sx={{
+                mb: 2,
+                borderRadius: 2,
+                textTransform: "none",
+                fontWeight: 600,
+              }}
+            >
+              Back to Dashboard
+            </Button>
+
             <Typography
               variant="h4"
-              fontWeight="bold"
+              fontWeight={700}
               color="#173B72"
             >
               My Profile
             </Typography>
 
-            <Typography color="text.secondary">
-              Manage your personal health information
+            <Typography
+              color="text.secondary"
+              sx={{ mt: 0.7 }}
+            >
+              Manage your personal and health information
             </Typography>
+          </Box>
+
+          <Box>
+            {!editing ? (
+              <Button
+                variant="contained"
+                onClick={() => setEditing(true)}
+                sx={{
+                  px: 4,
+                  py: 1.3,
+                  borderRadius: 2,
+                  background: "#1976D2",
+                  fontWeight: 600,
+                  textTransform: "none",
+                  boxShadow: "none",
+                  "&:hover": {
+                    background: "#125DB0",
+                    boxShadow: "0 5px 15px rgba(25,118,210,0.2)",
+                  },
+                }}
+              >
+                Edit Profile
+              </Button>
+            ) : (
+              <Box display="flex" gap={1.5}>
+                <Button
+                  variant="outlined"
+                  color="inherit"
+                  onClick={handleCancel}
+                  sx={{
+                    borderRadius: 2,
+                    px: 3,
+                    textTransform: "none",
+                  }}
+                >
+                  Cancel
+                </Button>
+
+                <Button
+                  variant="contained"
+                  onClick={handleSave}
+                  disabled={saving}
+                  sx={{
+                    borderRadius: 2,
+                    px: 3,
+                    textTransform: "none",
+                  }}
+                >
+                  {saving ? (
+                    <CircularProgress
+                      size={22}
+                      color="inherit"
+                    />
+                  ) : (
+                    "Save Changes"
+                  )}
+                </Button>
+              </Box>
+            )}
           </Box>
         </Box>
 
-        {!editing ? (
-          <Button
-            variant="contained"
-            startIcon={<Edit />}
-            onClick={() => setEditing(true)}
-            sx={{
-              borderRadius: 2,
-              px: 3,
-              py: 1.2,
-            }}
-          >
-            Edit Profile
-          </Button>
-        ) : (
-          <Box display="flex" gap={1}>
-            <Button
-              variant="outlined"
-              color="inherit"
-              startIcon={<Cancel />}
-              onClick={handleCancel}
-            >
-              Cancel
-            </Button>
+        {/* MAIN GRID */}
 
-            <Button
-              variant="contained"
-              startIcon={
-                saving ? null : <Save />
-              }
-              onClick={handleSave}
-              disabled={saving}
-            >
-              {saving ? (
-                <CircularProgress size={22} color="inherit" />
-              ) : (
-                "Save Changes"
-              )}
-            </Button>
-          </Box>
-        )}
-      </Box>
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: {
+              xs: "1fr",
+              md: "320px minmax(0, 1fr)",
+            },
+            gap: 3,
+            alignItems: "start",
+          }}
+        >
 
-      <Grid container spacing={3}>
+          {/* LEFT PROFILE CARD */}
 
-        {/* LEFT PROFILE CARD */}
-
-        <Grid item xs={12} md={4}>
           <Card
             sx={{
               borderRadius: 4,
+              p: 3.5,
+              boxShadow: "0 5px 25px rgba(30,60,100,0.06)",
+              border: "1px solid #E9EFF7",
               textAlign: "center",
-              boxShadow: "0 5px 20px rgba(0,0,0,0.06)",
-              height: "100%",
             }}
           >
-            <CardContent sx={{ p: 4 }}>
-              <Avatar
-                sx={{
-                  width: 110,
-                  height: 110,
-                  mx: "auto",
-                  mb: 2,
-                  bgcolor: "#1976D2",
-                  fontSize: 42,
-                }}
-              >
-                {patient.name?.charAt(0)?.toUpperCase()}
-              </Avatar>
+            <Avatar
+              sx={{
+                width: 105,
+                height: 105,
+                mx: "auto",
+                mb: 2,
+                background: "linear-gradient(135deg,#1976D2,#42A5F5)",
+                fontSize: 40,
+                fontWeight: 600,
+              }}
+            >
+              {patient.name?.charAt(0)?.toUpperCase()}
+            </Avatar>
 
-              <Typography variant="h5" fontWeight="bold">
-                {patient.name}
+            <Typography
+              variant="h5"
+              fontWeight={700}
+              color="#173B72"
+            >
+              {patient.name}
+            </Typography>
+
+            <Typography
+              color="text.secondary"
+              sx={{
+                mt: 1,
+                wordBreak: "break-word",
+                fontSize: 14,
+              }}
+            >
+              {patient.email}
+            </Typography>
+
+            <Chip
+              label="Patient"
+              sx={{
+                mt: 2,
+                background: "#E6F5ED",
+                color: "#23844C",
+                fontWeight: 600,
+                px: 1,
+              }}
+            />
+
+            <Divider sx={{ my: 3 }} />
+
+            <Box textAlign="left">
+
+              <Typography
+                color="text.secondary"
+                fontSize={13}
+                mb={0.5}
+              >
+                Patient ID
+              </Typography>
+
+              <Typography
+                fontWeight={600}
+                color="#173B72"
+                mb={2.5}
+              >
+                {patient.patientId}
               </Typography>
 
               <Typography
                 color="text.secondary"
-                sx={{ mt: 1 }}
+                fontSize={13}
+                mb={0.5}
+              >
+                Email Address
+              </Typography>
+
+              <Typography
+                fontWeight={600}
+                sx={{
+                  mb: 2.5,
+                  overflowWrap: "anywhere",
+                }}
               >
                 {patient.email}
               </Typography>
 
-              <Chip
-                label="Patient"
-                color="success"
-                sx={{ mt: 2 }}
-              />
+              <Typography
+                color="text.secondary"
+                fontSize={13}
+                mb={0.5}
+              >
+                Phone Number
+              </Typography>
 
-              <Divider sx={{ my: 3 }} />
+              <Typography fontWeight={600}>
+                {patient.phone || "Not provided"}
+              </Typography>
 
-              <Box textAlign="left">
-                <Box display="flex" gap={2} mb={3}>
-                  <Badge color="primary" />
+            </Box>
 
-                  <Box>
-                    <Typography
-                      variant="caption"
-                      color="text.secondary"
-                    >
-                      Patient ID
-                    </Typography>
+            <Divider sx={{ my: 3 }} />
 
-                    <Typography fontWeight="bold">
-                      {patient.patientId}
-                    </Typography>
-                  </Box>
-                </Box>
+            <Box
+              sx={{
+                background: "#F1F6FD",
+                borderRadius: 3,
+                p: 2,
+              }}
+            >
+              <Typography
+                color="text.secondary"
+                fontSize={13}
+              >
+                Account Type
+              </Typography>
 
-                <Box display="flex" gap={2} mb={3}>
-                  <Email color="primary" />
-
-                  <Box>
-                    <Typography
-                      variant="caption"
-                      color="text.secondary"
-                    >
-                      Email Address
-                    </Typography>
-
-                    <Typography fontWeight="bold">
-                      {patient.email}
-                    </Typography>
-                  </Box>
-                </Box>
-
-                <Box display="flex" gap={2}>
-                  <Phone color="primary" />
-
-                  <Box>
-                    <Typography
-                      variant="caption"
-                      color="text.secondary"
-                    >
-                      Phone Number
-                    </Typography>
-
-                    <Typography fontWeight="bold">
-                      {patient.phone || "Not provided"}
-                    </Typography>
-                  </Box>
-                </Box>
-              </Box>
-            </CardContent>
+              <Typography
+                fontWeight={700}
+                color="#1976D2"
+                mt={0.5}
+              >
+                Registered Patient
+              </Typography>
+            </Box>
           </Card>
-        </Grid>
 
-        {/* RIGHT PERSONAL INFORMATION */}
+          {/* RIGHT CONTENT */}
 
-        <Grid item xs={12} md={8}>
-          <Card
+          <Box
             sx={{
-              borderRadius: 4,
-              boxShadow: "0 5px 20px rgba(0,0,0,0.06)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 3,
+              minWidth: 0,
             }}
           >
-            <CardContent sx={{ p: { xs: 2, md: 4 } }}>
-              <Box display="flex" alignItems="center" gap={2} mb={3}>
-                <Person color="primary" />
 
-                <Typography variant="h5" fontWeight="bold">
-                  Personal Information
-                </Typography>
-              </Box>
+            {/* PERSONAL INFORMATION */}
 
-              <Grid container spacing={3}>
+            <Card
+              sx={{
+                borderRadius: 4,
+                p: { xs: 2.5, md: 3.5 },
+                boxShadow: "0 5px 25px rgba(30,60,100,0.06)",
+                border: "1px solid #E9EFF7",
+              }}
+            >
+              <Typography
+                variant="h6"
+                fontWeight={700}
+                color="#173B72"
+              >
+                Personal Information
+              </Typography>
 
-                {/* NAME */}
+              <Typography
+                color="text.secondary"
+                fontSize={13}
+                mt={0.5}
+                mb={3}
+              >
+                Your basic personal details
+              </Typography>
 
-                <Grid item xs={12} sm={6}>
-                  <TextField
-                    fullWidth
-                    label="Full Name"
-                    name="name"
-                    value={formData.name || ""}
-                    onChange={handleChange}
-                    disabled={!editing}
-                    sx={inputStyle}
-                  />
-                </Grid>
+              <Box
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: {
+                    xs: "1fr",
+                    sm: "repeat(2, minmax(0, 1fr))",
+                  },
+                  gap: 2.5,
+                }}
+              >
 
-                {/* EMAIL */}
+                <TextField
+                  fullWidth
+                  label="Full Name"
+                  name="name"
+                  value={formData.name || ""}
+                  onChange={handleChange}
+                  disabled={!editing}
+                  sx={fieldStyle}
+                />
 
-                <Grid item xs={12} sm={6}>
-                  <TextField
-                    fullWidth
-                    label="Email Address"
-                    value={patient.email || ""}
-                    disabled
-                    sx={inputStyle}
-                  />
-                </Grid>
+                <TextField
+                  fullWidth
+                  label="Email Address"
+                  value={patient.email || ""}
+                  disabled
+                  sx={fieldStyle}
+                />
 
-                {/* PHONE */}
+                <TextField
+                  fullWidth
+                  label="Phone Number"
+                  name="phone"
+                  type="tel"
+                  value={formData.phone ?? ""}
+                  onChange={handleChange}
+                  disabled={!editing}
+                  sx={fieldStyle}
+                />
 
-                <Grid item xs={12} sm={6}>
-                  <TextField
-                    fullWidth
-                    label="Phone Number"
-                    name="phone"
-                    type="tel"
-                    value={formData.phone ?? ""}
-                    onChange={handleChange}
-                    disabled={!editing}
-                    sx={inputStyle}
-                  />
-                </Grid>
+                <TextField
+                  fullWidth
+                  label="Age"
+                  name="age"
+                  type="number"
+                  value={formData.age ?? ""}
+                  onChange={handleChange}
+                  disabled={!editing}
+                  sx={fieldStyle}
+                  inputProps={{
+                    min: 0,
+                    max: 120,
+                  }}
+                />
 
-                {/* AGE */}
+                <TextField
+                  select
+                  fullWidth
+                  label="Gender"
+                  name="gender"
+                  value={formData.gender || ""}
+                  onChange={handleChange}
+                  disabled={!editing}
+                  sx={fieldStyle}
+                >
+                  <MenuItem value="Male">Male</MenuItem>
+                  <MenuItem value="Female">Female</MenuItem>
+                  <MenuItem value="Other">Other</MenuItem>
+                </TextField>
 
-                <Grid item xs={12} sm={6}>
-                  <TextField
-                    fullWidth
-                    label="Age"
-                    name="age"
-                    type="number"
-                    value={formData.age ?? ""}
-                    onChange={handleChange}
-                    disabled={!editing}
-                    sx={inputStyle}
-                    inputProps={{ min: 0, max: 120 }}
-                  />
-                </Grid>
+                <TextField
+                  select
+                  fullWidth
+                  label="Blood Group"
+                  name="bloodGroup"
+                  value={formData.bloodGroup || ""}
+                  onChange={handleChange}
+                  disabled={!editing}
+                  sx={fieldStyle}
+                >
+                  {[
+                    "A+",
+                    "A-",
+                    "B+",
+                    "B-",
+                    "O+",
+                    "O-",
+                    "AB+",
+                    "AB-",
+                  ].map((group) => (
+                    <MenuItem
+                      key={group}
+                      value={group}
+                    >
+                      {group}
+                    </MenuItem>
+                  ))}
+                </TextField>
 
-                {/* GENDER */}
-
-                <Grid item xs={12} sm={6}>
-                  <TextField
-                    select
-                    fullWidth
-                    label="Gender"
-                    name="gender"
-                    value={formData.gender || ""}
-                    onChange={handleChange}
-                    disabled={!editing}
-                    sx={inputStyle}
-                  >
-                    <MenuItem value="Male">Male</MenuItem>
-                    <MenuItem value="Female">Female</MenuItem>
-                    <MenuItem value="Other">Other</MenuItem>
-                  </TextField>
-                </Grid>
-
-                {/* BLOOD GROUP */}
-
-                <Grid item xs={12} sm={6}>
-                  <TextField
-                    select
-                    fullWidth
-                    label="Blood Group"
-                    name="bloodGroup"
-                    value={formData.bloodGroup || ""}
-                    onChange={handleChange}
-                    disabled={!editing}
-                    sx={inputStyle}
-                  >
-                    {[
-                      "A+",
-                      "A-",
-                      "B+",
-                      "B-",
-                      "O+",
-                      "O-",
-                      "AB+",
-                      "AB-",
-                    ].map((group) => (
-                      <MenuItem
-                        key={group}
-                        value={group}
-                      >
-                        {group}
-                      </MenuItem>
-                    ))}
-                  </TextField>
-                </Grid>
-
-                {/* MEDICAL HISTORY */}
-
-                <Grid item xs={12}>
+                <Box
+                  sx={{
+                    gridColumn: "1 / -1",
+                  }}
+                >
                   <TextField
                     fullWidth
                     multiline
@@ -530,92 +615,119 @@ export default function PatientProfile() {
                     value={formData.medicalHistory || ""}
                     onChange={handleChange}
                     disabled={!editing}
-                    placeholder="Enter previous diseases, allergies, surgeries, etc."
-                    sx={inputStyle}
+                    placeholder="Enter your medical history, allergies, previous diseases, etc."
+                    sx={fieldStyle}
                   />
-                </Grid>
-
-              </Grid>
-            </CardContent>
-          </Card>
-
-          {/* HEALTH INFORMATION CARD */}
-
-          <Card
-            sx={{
-              mt: 3,
-              borderRadius: 4,
-              boxShadow: "0 5px 20px rgba(0,0,0,0.06)",
-            }}
-          >
-            <CardContent sx={{ p: 3 }}>
-              <Box display="flex" alignItems="center" gap={2}>
-                <MedicalInformation color="primary" />
-
-                <Typography variant="h6" fontWeight="bold">
-                  Health Information
-                </Typography>
+                </Box>
               </Box>
+            </Card>
 
-              <Grid container spacing={3} mt={1}>
-                <Grid item xs={12} sm={6}>
-                  <Box
-                    sx={{
-                      bgcolor: "#FFF0F0",
-                      borderRadius: 3,
-                      p: 2,
-                    }}
+            {/* HEALTH INFORMATION */}
+
+            <Card
+              sx={{
+                borderRadius: 4,
+                p: { xs: 2.5, md: 3.5 },
+                boxShadow: "0 5px 25px rgba(30,60,100,0.06)",
+                border: "1px solid #E9EFF7",
+              }}
+            >
+              <Typography
+                variant="h6"
+                fontWeight={700}
+                color="#173B72"
+              >
+                Health Information
+              </Typography>
+
+              <Typography
+                color="text.secondary"
+                fontSize={13}
+                mt={0.5}
+                mb={3}
+              >
+                Your basic health details
+              </Typography>
+
+              <Box
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: {
+                    xs: "1fr",
+                    sm: "repeat(2, minmax(0, 1fr))",
+                  },
+                  gap: 2,
+                }}
+              >
+
+                <Box
+                  sx={{
+                    p: 2.5,
+                    borderRadius: 3,
+                    background: "#FFF2F2",
+                    border: "1px solid #FBE1E1",
+                  }}
+                >
+                  <Typography
+                    color="text.secondary"
+                    fontSize={13}
                   >
-                    <Bloodtype color="error" />
+                    Blood Group
+                  </Typography>
 
-                    <Typography
-                      variant="body2"
-                      color="text.secondary"
-                      mt={1}
-                    >
-                      Blood Group
-                    </Typography>
-
-                    <Typography
-                      variant="h5"
-                      fontWeight="bold"
-                    >
-                      {patient.bloodGroup || "Not provided"}
-                    </Typography>
-                  </Box>
-                </Grid>
-
-                <Grid item xs={12} sm={6}>
-                  <Box
-                    sx={{
-                      bgcolor: "#EEF5FF",
-                      borderRadius: 3,
-                      p: 2,
-                    }}
+                  <Typography
+                    variant="h4"
+                    fontWeight={700}
+                    color="#D64045"
+                    mt={1}
                   >
-                    <Person color="primary" />
+                    {patient.bloodGroup || "N/A"}
+                  </Typography>
+                </Box>
 
-                    <Typography
-                      variant="body2"
-                      color="text.secondary"
-                      mt={1}
-                    >
-                      Age
-                    </Typography>
+                <Box
+                  sx={{
+                    p: 2.5,
+                    borderRadius: 3,
+                    background: "#EEF5FF",
+                    border: "1px solid #DFEAFE",
+                  }}
+                >
+                  <Typography
+                    color="text.secondary"
+                    fontSize={13}
+                  >
+                    Age
+                  </Typography>
 
-                    <Typography
-                      variant="h5"
-                      fontWeight="bold"
-                    >
-                      {patient.age || "Not provided"}
-                    </Typography>
-                  </Box>
-                </Grid>
-              </Grid>
-            </CardContent>
-          </Card>
-        </Grid>
-      </Grid>
+                  <Typography
+                    variant="h4"
+                    fontWeight={700}
+                    color="#1976D2"
+                    mt={1}
+                  >
+                    {patient.age || "N/A"}
+                  </Typography>
+                </Box>
+
+              </Box>
+            </Card>
+
+          </Box>
+        </Box>
+
+        {/* FOOTER */}
+
+        <Typography
+          textAlign="center"
+          color="text.secondary"
+          fontSize={13}
+          mt={4}
+        >
+          CareBridge Healthcare Platform
+        </Typography>
+
+      </Box>
 
       {/* NOTIFICATION */}
 

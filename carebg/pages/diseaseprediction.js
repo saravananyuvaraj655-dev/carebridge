@@ -714,7 +714,7 @@ export default function DiseasePrediction() {
   <Box
     component="button"
     type="button"
-    onClick={() => router.push("/appointments")}
+    onClick={() => router.push("/nearbyhospitals")}
     sx={{
       border: "none",
       bgcolor: "#1976d2",
@@ -733,7 +733,6 @@ export default function DiseasePrediction() {
     🏥 Book Appointment
   </Box>
 </Box>
-```
 
 
           {/* DISCLAIMER */}
