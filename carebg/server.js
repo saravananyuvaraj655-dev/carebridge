@@ -47,7 +47,6 @@ const patientSchema = new mongoose.Schema(
 
 const Patient = mongoose.model("Patient", patientSchema);
 
-
 // =====================================================
 // LOGIN LOG SCHEMA
 // =====================================================
@@ -3338,7 +3337,104 @@ app.get("/patient/profile", async (req, res) => {
 
 });
 
+// =============================================
+// UPDATE PATIENT PROFILE
+// =============================================
 
+app.put("/patient/profile", async (req, res) => {
+  try {
+
+    // Get the latest patient login
+    const lastLogin = await LoginLog
+      .findOne({ role: "patient" })
+      .sort({ createdAt: -1 });
+
+    if (!lastLogin || !lastLogin.PatientId) {
+      return res.status(404).json({
+        success: false,
+        message: "Patient login not found"
+      });
+    }
+
+    const {
+      name,
+      phone,
+      age,
+      gender,
+      bloodGroup,
+      medicalHistory
+    } = req.body;
+
+    // Validate input
+    if (
+      phone !== undefined &&
+      phone !== "" &&
+      !Number.isFinite(Number(phone))
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid phone number"
+      });
+    }
+
+    if (
+      age !== undefined &&
+      age !== "" &&
+      (!Number.isFinite(Number(age)) || Number(age) < 0)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid age"
+      });
+    }
+
+    // Update only permitted fields
+    const updatedPatient = await Patient.findOneAndUpdate(
+      { patientId: lastLogin.PatientId },
+      {
+        $set: {
+          ...(name !== undefined && { name: name.trim() }),
+          ...(phone !== undefined && {
+            phone: phone === "" ? null : Number(phone)
+          }),
+          ...(age !== undefined && {
+            age: age === "" ? null : Number(age)
+          }),
+          ...(gender !== undefined && { gender }),
+          ...(bloodGroup !== undefined && { bloodGroup }),
+          ...(medicalHistory !== undefined && { medicalHistory })
+        }
+      },
+      {
+        new: true,
+        runValidators: true
+      }
+    ).select("-password");
+
+    if (!updatedPatient) {
+      return res.status(404).json({
+        success: false,
+        message: "Patient not found"
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: "Profile updated successfully",
+      patient: updatedPatient
+    });
+
+  } catch (error) {
+
+    console.error("Profile Update Error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: error.message
+    });
+
+  }
+});
 // =====================================================
 // SAVE SYMPTOMS
 // =====================================================

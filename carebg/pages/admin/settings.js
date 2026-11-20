@@ -836,10 +836,6 @@ export default function AdminSettings() {
         </Typography>
       </Box>
 
-      {/* ==================================
-          SNACKBAR
-      ================================== */}
-
       <Snackbar
         open={snackbar.open}
         autoHideDuration={3000}
