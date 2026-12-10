@@ -23,6 +23,7 @@ import RefreshIcon from "@mui/icons-material/Refresh";
 
 const API = "http://localhost:5000";
 
+// Dummy doctor for appointment booking
 const DUMMY_DOCTOR = {
   doctorId: "DOC001",
   name: "Dr. Arun Kumar",
@@ -31,13 +32,21 @@ const DUMMY_DOCTOR = {
 
 export default function NearbyHospitals() {
 
+  // ================================
+  // STATES
+  // ================================
+
   const [hospitals, setHospitals] = useState([]);
 
   const [location, setLocation] = useState(null);
 
   const [selectedHospital, setSelectedHospital] = useState(null);
 
-  const [disease, setDisease] = useState("General Consultation");
+  const [patient, setPatient] = useState(null);
+
+  const [disease, setDisease] = useState(
+    "General Consultation"
+  );
 
   const [date, setDate] = useState("");
 
@@ -55,18 +64,45 @@ export default function NearbyHospitals() {
 
   const today = new Date().toLocaleDateString("en-CA");
 
-  // ==================================================
-  // FETCH HOSPITALS
-  // ==================================================
+
+  // ================================
+  // GET PATIENT DETAILS
+  // ================================
+
+  useEffect(() => {
+
+    try {
+
+      const storedUser = localStorage.getItem("user");
+
+      if (storedUser) {
+
+        const parsedUser = JSON.parse(storedUser);
+
+        setPatient(parsedUser);
+
+      }
+
+    } catch (err) {
+
+      console.error("Patient data error:", err);
+
+    }
+
+  }, []);
+
+
+  // ================================
+  // FETCH NEARBY HOSPITALS
+  // ================================
 
   const fetchNearbyHospitals = async (lat, lon) => {
 
     try {
 
-      setLoading(true);
       setError("");
 
-      console.log("Fetching hospitals...");
+      console.log("Fetching hospitals from MongoDB...");
 
       const response = await axios.get(
         `${API}/nearbyHospitals`,
@@ -75,21 +111,20 @@ export default function NearbyHospitals() {
             latitude: lat,
             longitude: lon
           },
-          timeout: 90000
+          timeout: 15000
         }
       );
 
-      console.log("Hospital response:", response.data);
-
       if (response.data.success) {
 
-        setHospitals(response.data.hospitals || []);
+        setHospitals(
+          response.data.hospitals || []
+        );
 
-        if (!response.data.hospitals?.length) {
-
-          setError("No hospitals found within 10 km.");
-
-        }
+        console.log(
+          "Hospitals loaded:",
+          response.data.total
+        );
 
       } else {
 
@@ -102,30 +137,21 @@ export default function NearbyHospitals() {
 
       }
 
-    }
+    } catch (err) {
 
-    catch (err) {
+      console.error(
+        "Hospital fetching error:",
+        err.response?.data || err.message
+      );
 
-      console.error("Hospital API Error:", err);
+      setHospitals([]);
 
-      if (err.code === "ECONNABORTED") {
+      setError(
+        err.response?.data?.message ||
+        "Unable to connect to the hospital server. Please try again."
+      );
 
-        setError(
-          "Hospital search is taking too long. Please try again."
-        );
-
-      } else {
-
-        setError(
-          err.response?.data?.message ||
-          "Unable to connect to hospital service."
-        );
-
-      }
-
-    }
-
-    finally {
+    } finally {
 
       setLoading(false);
 
@@ -133,18 +159,24 @@ export default function NearbyHospitals() {
 
   };
 
-  // ==================================================
-  // GET GPS LOCATION
-  // ==================================================
+
+  // ================================
+  // GET PATIENT GPS LOCATION
+  // ================================
 
   const getPatientLocation = () => {
 
     setLoading(true);
+
     setError("");
+
+    setSuccess("");
 
     if (!navigator.geolocation) {
 
-      setError("GPS is not supported by this browser.");
+      setError(
+        "GPS is not supported by this browser."
+      );
 
       setLoading(false);
 
@@ -157,6 +189,7 @@ export default function NearbyHospitals() {
       async (position) => {
 
         const lat = position.coords.latitude;
+
         const lon = position.coords.longitude;
 
         const patientLocation = {
@@ -174,11 +207,24 @@ export default function NearbyHospitals() {
 
         console.error("GPS Error:", err);
 
-        setError(
-          err.code === 1
-            ? "Please allow GPS permission."
-            : "Unable to detect your location. Please try again."
-        );
+        let message =
+          "Unable to detect your location. Please try again.";
+
+        if (err.code === 1) {
+
+          message = "Please allow GPS permission.";
+
+        } else if (err.code === 2) {
+
+          message = "Your current location is unavailable.";
+
+        } else if (err.code === 3) {
+
+          message = "GPS request timed out. Please try again.";
+
+        }
+
+        setError(message);
 
         setLoading(false);
 
@@ -194,9 +240,10 @@ export default function NearbyHospitals() {
 
   };
 
-  // ==================================================
+
+  // ================================
   // INITIAL LOCATION
-  // ==================================================
+  // ================================
 
   useEffect(() => {
 
@@ -208,16 +255,21 @@ export default function NearbyHospitals() {
 
   }, []);
 
-  // ==================================================
+
+  // ================================
   // BOOK APPOINTMENT
-  // ==================================================
+  // ================================
 
   const handleBooking = async () => {
 
     try {
 
       setError("");
+
       setSuccess("");
+
+
+      // Validate hospital
 
       if (!selectedHospital) {
 
@@ -227,9 +279,43 @@ export default function NearbyHospitals() {
 
       }
 
+
+      // Validate patient
+
+      if (!patient) {
+
+        setError(
+          "Patient details not found. Please login again."
+        );
+
+        return;
+
+      }
+
+      const patientId =
+        patient.patientId || patient._id || patient.id;
+
+      const patientName =
+        patient.name || patient.patientName;
+
+      if (!patientId || !patientName) {
+
+        setError(
+          "Patient ID or name is missing. Please login again."
+        );
+
+        return;
+
+      }
+
+
+      // Validate appointment date and time
+
       if (!date || !time) {
 
-        setError("Please select appointment date and time.");
+        setError(
+          "Please select appointment date and time."
+        );
 
         return;
 
@@ -237,32 +323,52 @@ export default function NearbyHospitals() {
 
       if (date < today) {
 
-        setError("Please select a valid appointment date.");
+        setError(
+          "Please select a valid appointment date."
+        );
 
         return;
 
       }
+
+
+      // Validate consultation reason
 
       if (!disease.trim()) {
 
-        setError("Please enter consultation reason.");
+        setError(
+          "Please enter consultation reason."
+        );
 
         return;
 
       }
+
+
+      // Validate GPS
 
       if (!location) {
 
-        setError("Patient GPS location is unavailable.");
+        setError(
+          "Patient GPS location is unavailable."
+        );
 
         return;
 
       }
 
+
       setBooking(true);
 
-      // Keep existing Appointment schema
+
+      // Appointment data
+      // Existing Appointment schema is retained
+
       const appointmentData = {
+
+        patientId: String(patientId),
+
+        patientName: patientName,
 
         disease: disease.trim(),
 
@@ -294,14 +400,33 @@ export default function NearbyHospitals() {
 
         appointmentTime: time,
 
-        patientLocation: location
+        patientLocation: {
+
+          latitude: location.latitude,
+
+          longitude: location.longitude
+
+        }
 
       };
 
-      const response = await axios.post(
-        `${API}/appointments`,
+
+      console.log(
+        "Booking appointment:",
         appointmentData
       );
+
+
+      // Send booking request
+
+      const response = await axios.post(
+        `${API}/appointments`,
+        appointmentData,
+        {
+          timeout: 15000
+        }
+      );
+
 
       if (response.data.success) {
 
@@ -312,6 +437,7 @@ export default function NearbyHospitals() {
         setSelectedHospital(null);
 
         setDate("");
+
         setTime("");
 
         setDisease("General Consultation");
@@ -325,20 +451,19 @@ export default function NearbyHospitals() {
 
       }
 
-    }
+    } catch (err) {
 
-    catch (err) {
-
-      console.error("Booking Error:", err);
+      console.error(
+        "Booking Error:",
+        err.response?.data || err.message
+      );
 
       setError(
         err.response?.data?.message ||
-        "Unable to book appointment."
+        "Unable to book appointment. Please try again."
       );
 
-    }
-
-    finally {
+    } finally {
 
       setBooking(false);
 
@@ -346,9 +471,10 @@ export default function NearbyHospitals() {
 
   };
 
-  // ==================================================
+
+  // ================================
   // LOADING SCREEN
-  // ==================================================
+  // ================================
 
   if (loading) {
 
@@ -367,7 +493,10 @@ export default function NearbyHospitals() {
 
         <CircularProgress size={45} />
 
-        <Typography mt={2} fontWeight={600}>
+        <Typography
+          mt={2}
+          fontWeight={600}
+        >
           Finding Nearby Hospitals...
         </Typography>
 
@@ -385,9 +514,10 @@ export default function NearbyHospitals() {
 
   }
 
-  // ==================================================
+
+  // ================================
   // MAIN UI
-  // ==================================================
+  // ================================
 
   return (
 
@@ -401,6 +531,7 @@ export default function NearbyHospitals() {
     >
 
       <Container maxWidth="lg">
+
 
         {/* HEADER */}
 
@@ -436,7 +567,7 @@ export default function NearbyHospitals() {
                 color="text.secondary"
                 mt={1}
               >
-                Find hospitals near your current location.
+                Find healthcare facilities near your current location.
               </Typography>
 
             </Box>
@@ -450,6 +581,7 @@ export default function NearbyHospitals() {
             </Button>
 
           </Box>
+
 
           {location && (
 
@@ -465,33 +597,38 @@ export default function NearbyHospitals() {
 
         </Paper>
 
-        {/* ERROR */}
+
+        {/* ERROR MESSAGE */}
 
         {error && (
 
           <Alert
             severity="error"
             sx={{ mb: 3 }}
+            onClose={() => setError("")}
           >
             {error}
           </Alert>
 
         )}
 
-        {/* SUCCESS */}
+
+        {/* SUCCESS MESSAGE */}
 
         {success && (
 
           <Alert
             severity="success"
             sx={{ mb: 3 }}
+            onClose={() => setSuccess("")}
           >
             {success}
           </Alert>
 
         )}
 
-        {/* HOSPITALS */}
+
+        {/* HOSPITAL LIST */}
 
         <Typography
           variant="h5"
@@ -506,8 +643,9 @@ export default function NearbyHospitals() {
           color="text.secondary"
           mb={3}
         >
-          Select a hospital to book your appointment.
+          Select a healthcare facility to book your appointment.
         </Typography>
+
 
         {hospitals.length > 0 ? (
 
@@ -529,17 +667,22 @@ export default function NearbyHospitals() {
                     p: 3,
                     height: "100%",
                     borderRadius: 3,
+
                     border:
                       selectedHospital?.id === hospital.id
                         ? "2px solid #1976D2"
                         : "1px solid #E1E8F0",
+
                     transition: "0.2s",
+
                     "&:hover": {
                       borderColor: "#1976D2",
                       transform: "translateY(-3px)"
                     }
                   }}
                 >
+
+                  {/* HOSPITAL NAME */}
 
                   <Box
                     display="flex"
@@ -577,7 +720,11 @@ export default function NearbyHospitals() {
 
                   </Box>
 
+
                   <Divider sx={{ my: 2 }} />
+
+
+                  {/* ADDRESS */}
 
                   <Typography
                     fontSize={13}
@@ -585,6 +732,9 @@ export default function NearbyHospitals() {
                   >
                     {hospital.address}
                   </Typography>
+
+
+                  {/* DISTANCE */}
 
                   <Box
                     display="flex"
@@ -610,6 +760,39 @@ export default function NearbyHospitals() {
 
                   </Box>
 
+
+                  {/* OPENING HOURS */}
+
+                  {hospital.openingHours && (
+
+                    <Typography
+                      fontSize={13}
+                      color="text.secondary"
+                      mt={2}
+                    >
+                      Opening Hours: {hospital.openingHours}
+                    </Typography>
+
+                  )}
+
+
+                  {/* OPERATOR */}
+
+                  {hospital.operator && (
+
+                    <Typography
+                      fontSize={12}
+                      color="text.secondary"
+                      mt={1}
+                    >
+                      Operator: {hospital.operator}
+                    </Typography>
+
+                  )}
+
+
+                  {/* SELECT BUTTON */}
+
                   <Button
                     fullWidth
                     variant={
@@ -626,8 +809,13 @@ export default function NearbyHospitals() {
                       fontWeight: 700
                     }}
                     onClick={() => {
+
                       setSelectedHospital(hospital);
+
                       setError("");
+
+                      setSuccess("");
+
                     }}
                   >
 
@@ -650,12 +838,13 @@ export default function NearbyHospitals() {
           !error && (
 
             <Alert severity="info">
-              No nearby hospitals found.
+              No nearby healthcare facilities found within the search radius.
             </Alert>
 
           )
 
         )}
+
 
         {/* APPOINTMENT FORM */}
 
@@ -687,7 +876,10 @@ export default function NearbyHospitals() {
               Selected Hospital: {selectedHospital.name}
             </Typography>
 
+
             <Grid container spacing={3}>
+
+              {/* CONSULTATION REASON */}
 
               <Grid item xs={12}>
 
@@ -700,6 +892,9 @@ export default function NearbyHospitals() {
 
               </Grid>
 
+
+              {/* DOCTOR */}
+
               <Grid item xs={12}>
 
                 <TextField
@@ -711,19 +906,29 @@ export default function NearbyHospitals() {
 
               </Grid>
 
+
+              {/* DATE */}
+
               <Grid item xs={12} md={6}>
 
                 <TextField
                   fullWidth
                   type="date"
                   label="Appointment Date"
-                  InputLabelProps={{ shrink: true }}
-                  inputProps={{ min: today }}
+                  InputLabelProps={{
+                    shrink: true
+                  }}
+                  inputProps={{
+                    min: today
+                  }}
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
                 />
 
               </Grid>
+
+
+              {/* TIME */}
 
               <Grid item xs={12} md={6}>
 
@@ -731,7 +936,9 @@ export default function NearbyHospitals() {
                   fullWidth
                   type="time"
                   label="Appointment Time"
-                  InputLabelProps={{ shrink: true }}
+                  InputLabelProps={{
+                    shrink: true
+                  }}
                   value={time}
                   onChange={(e) => setTime(e.target.value)}
                 />
@@ -740,7 +947,11 @@ export default function NearbyHospitals() {
 
             </Grid>
 
+
             <Divider sx={{ my: 3 }} />
+
+
+            {/* ACTION BUTTONS */}
 
             <Grid container spacing={2}>
 
@@ -750,6 +961,7 @@ export default function NearbyHospitals() {
                   fullWidth
                   variant="outlined"
                   color="inherit"
+                  disabled={booking}
                   onClick={() => setSelectedHospital(null)}
                   sx={{
                     py: 1.5,
@@ -761,12 +973,17 @@ export default function NearbyHospitals() {
 
               </Grid>
 
+
               <Grid item xs={12} sm={8}>
 
                 <Button
                   fullWidth
                   variant="contained"
-                  startIcon={<CalendarMonthIcon />}
+                  startIcon={
+                    booking
+                      ? <CircularProgress size={18} color="inherit" />
+                      : <CalendarMonthIcon />
+                  }
                   onClick={handleBooking}
                   disabled={booking}
                   sx={{
