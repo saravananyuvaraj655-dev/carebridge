@@ -458,7 +458,85 @@ const Appointment = mongoose.model(
   "Appointment",
   appointmentSchema
 );
+// =====================================================
+// HOSPITAL CACHE SCHEMA
+// =====================================================
 
+const hospitalSchema = new mongoose.Schema(
+  {
+    osmId: {
+      type: String,
+      required: true,
+      unique: true
+    },
+
+    name: {
+      type: String,
+      required: true
+    },
+
+    type: {
+      type: String,
+      default: "Hospital"
+    },
+
+    address: {
+      type: String,
+      default: "Address unavailable"
+    },
+
+    phone: {
+      type: String,
+      default: ""
+    },
+
+    website: {
+      type: String,
+      default: ""
+    },
+
+    latitude: {
+      type: Number,
+      required: true
+    },
+
+    longitude: {
+      type: Number,
+      required: true
+    },
+
+    location: {
+      type: {
+        type: String,
+        enum: ["Point"],
+        default: "Point"
+      },
+
+      coordinates: {
+        type: [Number],
+        required: true
+      }
+    },
+
+    lastFetched: {
+      type: Date,
+      default: Date.now
+    }
+  },
+  {
+    timestamps: true
+  }
+);
+
+// Geospatial index
+hospitalSchema.index({
+  location: "2dsphere"
+});
+
+const Hospital = mongoose.model(
+  "Hospital",
+  hospitalSchema
+);
 // =====================================================
 // ADMIN APPOINTMENT MANAGEMENT
 // =====================================================
@@ -4917,15 +4995,8 @@ function calculateDistance(
 
 }
 
-
 // =====================================================
-// NEARBY HOSPITALS
-// =====================================================
-// =====================================================
-// NEARBY HOSPITALS
-// =====================================================
-// =====================================================
-// NEARBY HOSPITALS API
+// NEARBY HOSPITALS API - MONGODB CACHE + OVERPASS
 // =====================================================
 
 app.get("/nearbyHospitals", async (req, res) => {
@@ -4934,17 +5005,18 @@ app.get("/nearbyHospitals", async (req, res) => {
 
   try {
 
-    const latitude = parseFloat(req.query.latitude);
-    const longitude = parseFloat(req.query.longitude);
+    const latitude = Number(req.query.latitude);
+    const longitude = Number(req.query.longitude);
 
-    console.log("\n======================================");
-    console.log("NEARBY HOSPITAL SEARCH");
+    const radius = 10000; // 10 KM
+
+    console.log("\n========== NEARBY HOSPITAL SEARCH ==========");
     console.log("Latitude:", latitude);
     console.log("Longitude:", longitude);
 
-    // -----------------------------------------------
-    // VALIDATE GPS
-    // -----------------------------------------------
+    // =================================================
+    // STEP 1: VALIDATE GPS
+    // =================================================
 
     if (
       !Number.isFinite(latitude) ||
@@ -4958,23 +5030,113 @@ app.get("/nearbyHospitals", async (req, res) => {
       return res.status(400).json({
         success: false,
         hospitals: [],
-        message: "Invalid latitude or longitude"
+        message: "Invalid GPS coordinates"
       });
 
     }
 
-    // -----------------------------------------------
-    // SEARCH RADIUS: 10 KM
-    // -----------------------------------------------
+    // =================================================
+    // STEP 2: GET NEAREST HOSPITALS FROM MONGODB
+    // =================================================
 
-    const radius = 10000;
+    const getCachedHospitals = async () => {
 
-    // -----------------------------------------------
-    // OVERPASS QUERY
-    // -----------------------------------------------
+      return await Hospital.find({
+
+        location: {
+          $near: {
+            $geometry: {
+              type: "Point",
+              coordinates: [longitude, latitude]
+            },
+            $maxDistance: radius
+          }
+        }
+
+      })
+      .limit(10)
+      .lean();
+
+    };
+
+    // =================================================
+    // STEP 3: FORMAT HOSPITAL RESPONSE
+    // =================================================
+
+    const formatHospitals = (records) => {
+
+      return records.map((hospital) => ({
+
+        id: hospital.osmId,
+
+        name: hospital.name,
+
+        type: hospital.type,
+
+        address: hospital.address,
+
+        phone: hospital.phone,
+
+        website: hospital.website,
+
+        latitude: hospital.latitude,
+
+        longitude: hospital.longitude,
+
+        distance: Number(
+          calculateDistance(
+            latitude,
+            longitude,
+            hospital.latitude,
+            hospital.longitude
+          ).toFixed(2)
+        )
+
+      }));
+
+    };
+
+    // =================================================
+    // STEP 4: CHECK MONGODB CACHE
+    // =================================================
+
+    let cachedHospitals = await getCachedHospitals();
+
+    console.log("Cached hospitals:", cachedHospitals.length);
+
+    // Return immediately if 10 or more hospitals exist.
+    if (cachedHospitals.length >= 10) {
+
+      console.log("MONGODB CACHE HIT");
+
+      return res.status(200).json({
+
+        success: true,
+
+        source: "MongoDB Cache",
+
+        hospitals: formatHospitals(cachedHospitals),
+
+        searchedRadius: 10,
+
+        message: "Nearby hospitals loaded successfully.",
+
+        responseTime: Date.now() - startTime
+
+      });
+
+    }
+
+    console.log("MONGODB CACHE MISS");
+
+    // =================================================
+    // STEP 5: PREPARE OVERPASS QUERY
+    // =================================================
+
+    console.log("Fetching hospitals from OpenStreetMap...");
 
     const query = `
-      [out:json][timeout:25];
+      [out:json][timeout:15];
 
       (
         nwr["amenity"="hospital"]
@@ -4987,21 +5149,21 @@ app.get("/nearbyHospitals", async (req, res) => {
       out center tags;
     `;
 
-    // -----------------------------------------------
-    // OVERPASS SERVERS
-    // -----------------------------------------------
-
     const servers = [
+
       "https://overpass.private.coffee/api/interpreter",
+
       "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+
       "https://overpass-api.de/api/interpreter"
+
     ];
 
-    let data = null;
+    let overpassData = null;
 
-    // -----------------------------------------------
-    // TRY SERVERS
-    // -----------------------------------------------
+    // =================================================
+    // STEP 6: TRY OVERPASS SERVERS
+    // =================================================
 
     for (const server of servers) {
 
@@ -5009,11 +5171,11 @@ app.get("/nearbyHospitals", async (req, res) => {
 
       const timeoutId = setTimeout(() => {
         controller.abort();
-      }, 30000);
+      }, 10000);
 
       try {
 
-        console.log("Trying:", server);
+        console.log("\nTrying:", server);
 
         const response = await fetch(server, {
 
@@ -5021,8 +5183,8 @@ app.get("/nearbyHospitals", async (req, res) => {
 
           headers: {
             "Content-Type": "application/x-www-form-urlencoded",
-            "User-Agent": "CareBridge/1.0",
-            "Accept": "application/json"
+            "Accept": "application/json",
+            "User-Agent": "CareBridge/1.0"
           },
 
           body: "data=" + encodeURIComponent(query),
@@ -5033,46 +5195,69 @@ app.get("/nearbyHospitals", async (req, res) => {
 
         console.log("HTTP Status:", response.status);
 
+        // Read response as text first.
+        const responseText = await response.text();
+
+        // Check HTTP status.
         if (!response.ok) {
 
-          console.log("Server failed:", response.status);
+          console.log(
+            "Overpass HTTP error:",
+            response.status,
+            responseText.substring(0, 200)
+          );
 
           continue;
 
         }
 
-        const result = await response.json();
+        // Parse JSON safely.
+        let result;
 
-        if (
-          Array.isArray(result.elements) &&
-          result.elements.length > 0
-        ) {
+        try {
 
-          data = result;
+          result = JSON.parse(responseText);
+
+        } catch (parseError) {
 
           console.log(
-            "Facilities found:",
-            result.elements.length
+            "Invalid JSON from Overpass:",
+            responseText.substring(0, 300)
           );
 
-          break;
+          console.log("Trying next Overpass server...");
+
+          continue;
 
         }
 
-        // Preserve a valid empty response
-        if (Array.isArray(result.elements)) {
-          data = result;
+        // Validate Overpass response.
+        if (!result || !Array.isArray(result.elements)) {
+
+          console.log("Invalid Overpass response structure.");
+
+          continue;
+
         }
 
-      }
+        overpassData = result;
 
-      catch (error) {
+        console.log(
+          "Facilities received:",
+          result.elements.length
+        );
 
-        console.log("Overpass error:", error.message);
+        // Successful response. Stop trying servers.
+        break;
 
-      }
+      } catch (error) {
 
-      finally {
+        console.log(
+          "Overpass failed:",
+          error.message
+        );
+
+      } finally {
 
         clearTimeout(timeoutId);
 
@@ -5080,11 +5265,38 @@ app.get("/nearbyHospitals", async (req, res) => {
 
     }
 
-    // -----------------------------------------------
-    // CHECK RESPONSE
-    // -----------------------------------------------
+    // =================================================
+    // STEP 7: IF OVERPASS FAILS, RETURN CACHE
+    // =================================================
 
-    if (!data || !Array.isArray(data.elements)) {
+    if (!overpassData) {
+
+      console.log("All Overpass servers failed.");
+
+      // Refresh the cache in case another request populated it.
+      cachedHospitals = await getCachedHospitals();
+
+      if (cachedHospitals.length > 0) {
+
+        console.log("Returning partial MongoDB cache.");
+
+        return res.status(200).json({
+
+          success: true,
+
+          source: "MongoDB Cache - Partial",
+
+          hospitals: formatHospitals(cachedHospitals),
+
+          searchedRadius: 10,
+
+          message: "Showing previously cached hospitals.",
+
+          responseTime: Date.now() - startTime
+
+        });
+
+      }
 
       return res.status(503).json({
 
@@ -5092,26 +5304,36 @@ app.get("/nearbyHospitals", async (req, res) => {
 
         hospitals: [],
 
-        message: "Hospital service is temporarily unavailable."
+        message:
+          "Hospital service temporarily unavailable. Please try again later.",
+
+        responseTime: Date.now() - startTime
 
       });
 
     }
 
-    // -----------------------------------------------
-    // CONVERT HOSPITAL DATA
-    // -----------------------------------------------
+    // =================================================
+    // STEP 8: CONVERT OVERPASS RESULTS
+    // =================================================
 
-    let hospitals = data.elements.map((place) => {
+    const operations = [];
 
-      const placeLat = place.lat ?? place.center?.lat;
-      const placeLng = place.lon ?? place.center?.lon;
+    for (const place of overpassData.elements) {
+
+      const placeLat = Number(
+        place.lat ?? place.center?.lat
+      );
+
+      const placeLng = Number(
+        place.lon ?? place.center?.lon
+      );
 
       if (
-        placeLat == null ||
-        placeLng == null
+        !Number.isFinite(placeLat) ||
+        !Number.isFinite(placeLng)
       ) {
-        return null;
+        continue;
       }
 
       const tags = place.tags || {};
@@ -5119,15 +5341,12 @@ app.get("/nearbyHospitals", async (req, res) => {
       const name =
         tags.name ||
         tags["name:en"] ||
-        tags.official_name ||
-        "Healthcare Facility";
+        tags.official_name;
 
-      const distance = calculateDistance(
-        latitude,
-        longitude,
-        placeLat,
-        placeLng
-      );
+      // Ignore hospitals without a name.
+      if (!name) {
+        continue;
+      }
 
       const address =
         tags["addr:full"] ||
@@ -5139,128 +5358,140 @@ app.get("/nearbyHospitals", async (req, res) => {
         tags["addr:city"] ||
         "Address unavailable";
 
-      const phone =
-        tags.phone ||
-        tags["contact:phone"] ||
-        "";
+      const hospital = {
 
-      const website =
-        tags.website ||
-        tags["contact:website"] ||
-        "";
+        osmId: `${place.type}-${place.id}`,
 
-      let type = "Healthcare Facility";
+        name: name,
 
-      if (
-        tags.amenity === "hospital" ||
-        tags.healthcare === "hospital"
-      ) {
-        type = "Hospital";
-      }
+        type: "Hospital",
 
-      return {
+        address: address,
 
-        id: `${place.type}-${place.id}`,
+        phone:
+          tags.phone ||
+          tags["contact:phone"] ||
+          "",
 
-        name,
-
-        type,
-
-        address,
-
-        phone,
-
-        website,
+        website:
+          tags.website ||
+          tags["contact:website"] ||
+          "",
 
         latitude: placeLat,
 
         longitude: placeLng,
 
-        distance: Number(distance.toFixed(2))
+        location: {
+          type: "Point",
+          coordinates: [placeLng, placeLat]
+        },
+
+        lastFetched: new Date()
 
       };
 
-    }).filter(Boolean);
+      operations.push({
 
-    // -----------------------------------------------
-    // SORT BY DISTANCE
-    // -----------------------------------------------
+        updateOne: {
 
-    hospitals.sort(
-      (a, b) => a.distance - b.distance
-    );
+          filter: {
+            osmId: hospital.osmId
+          },
 
-    // -----------------------------------------------
-    // REMOVE DUPLICATES
-    // -----------------------------------------------
+          update: {
+            $set: hospital
+          },
 
-    const uniqueHospitals = [];
-    const seen = new Set();
+          upsert: true
 
-    for (const hospital of hospitals) {
+        }
 
-      const key =
-        `${hospital.name.toLowerCase()}-${hospital.latitude.toFixed(5)}-${hospital.longitude.toFixed(5)}`;
-
-      if (!seen.has(key)) {
-
-        seen.add(key);
-        uniqueHospitals.push(hospital);
-
-      }
+      });
 
     }
 
-    // -----------------------------------------------
-    // TOP 10
-    // -----------------------------------------------
-
-    hospitals = uniqueHospitals.slice(0, 10);
-
-    // -----------------------------------------------
-    // LOG RESULTS
-    // -----------------------------------------------
-
     console.log(
-      `Found ${hospitals.length} hospitals`
+      "Valid hospitals prepared:",
+      operations.length
     );
 
-    hospitals.forEach((hospital, index) => {
+    // =================================================
+    // STEP 9: SAVE HOSPITALS TO MONGODB
+    // =================================================
 
-      console.log(
-        `${index + 1}. ${hospital.name} - ${hospital.distance} km`
+    if (operations.length > 0) {
+
+      const saveResult = await Hospital.bulkWrite(
+        operations,
+        { ordered: false }
       );
 
-    });
+      console.log("MongoDB hospital cache updated.");
+
+      console.log(
+        "Inserted:",
+        saveResult.upsertedCount
+      );
+
+      console.log(
+        "Modified:",
+        saveResult.modifiedCount
+      );
+
+    } else {
+
+      console.log(
+        "No named hospital records available to save."
+      );
+
+    }
+
+    // =================================================
+    // STEP 10: GET NEAREST HOSPITALS FROM MONGODB
+    // =================================================
+
+    const hospitalsFromDB = await getCachedHospitals();
+
+    const hospitals = formatHospitals(hospitalsFromDB);
 
     console.log(
-      "Processing time:",
+      "Hospitals returned:",
+      hospitals.length
+    );
+
+    console.log(
+      "Response time:",
       Date.now() - startTime,
       "ms"
     );
 
-    // -----------------------------------------------
-    // SEND RESPONSE
-    // -----------------------------------------------
+    // =================================================
+    // STEP 11: SUCCESS RESPONSE
+    // =================================================
 
     return res.status(200).json({
 
       success: true,
 
-      hospitals,
+      source: "MongoDB Cache Updated",
+
+      hospitals: hospitals,
 
       searchedRadius: 10,
 
-      message:
-        `Found ${hospitals.length} nearby healthcare facilities.`
+      message: `Found ${hospitals.length} nearby hospitals.`,
+
+      responseTime: Date.now() - startTime
 
     });
 
-  }
+  } catch (error) {
 
-  catch (error) {
-
-    console.error("Nearby Hospital Error:", error);
+    console.error(
+      "Nearby hospital API error:",
+      error
+    );
 
     return res.status(500).json({
 
