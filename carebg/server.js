@@ -62,12 +62,6 @@ const loginLogSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
-
-    DoctorId: {
-      type: String,
-      default: null,
-    },
-
     name: {
       type: String,
       required: true,
@@ -1126,9 +1120,10 @@ app.post("/register", async (req, res) => {
     await patient.save();
 
     const loginlog = new LoginLog({
-
+      userId: patient.patientId,
       PatientId: patient.patientId,
       name: patient.name,
+      role: "patient",
       email: patient.email,
 
     });
@@ -1156,22 +1151,12 @@ app.post("/register", async (req, res) => {
 
 });
 
-
-// =====================================================
-// LOGIN
-// =====================================================
-// =====================================================
-// COMMON LOGIN API - ADMIN, PATIENT & DOCTOR
-// =====================================================
 app.post("/login", async (req, res) => {
   try {
 
     const { email, password } = req.body;
 
-    // =========================================
-    // 1. VALIDATE INPUT
-    // =========================================
-
+  
     if (!email || !password) {
       return res.status(400).json({
         success: false,
@@ -5171,78 +5156,33 @@ app.get("/nearbyHospitals", async (req, res) => {
 // CREATE APPOINTMENT
 // =====================================================
 
-app.post(
-  "/appointments",
+app.post("/appointments",
   async (req, res) => {
-
     try {
-
       const {
-
-        patientId,
-
-        patientName,
-
-        patientEmail,
-
         disease,
-
         specialist,
-
         hospital,
-
         doctor,
-
         appointmentDate,
-
         appointmentTime,
-
         patientLocation,
-
         notes,
-
       } = req.body;
-
-
-      // Required fields
-
+      console.log(req.body);
       if (
-
-        !patientId ||
-
-        !patientName ||
-
-        !patientEmail ||
-
         !hospital?.name ||
-
         !appointmentDate ||
-
         !appointmentTime
-
       ) {
-
         return res.status(400).json({
-
           success: false,
-
           message:
             "Required appointment details are missing",
-
         });
-
       }
-
-
       const appointment =
         new Appointment({
-
-          patientId,
-
-          patientName,
-
-          patientEmail,
-
           disease:
             disease ||
             "General Consultation",

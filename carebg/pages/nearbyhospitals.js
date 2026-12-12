@@ -263,46 +263,13 @@ export default function NearbyHospitals() {
   const handleBooking = async () => {
 
     try {
-
       setError("");
-
       setSuccess("");
-
-
       // Validate hospital
 
       if (!selectedHospital) {
 
         setError("Please select a hospital.");
-
-        return;
-
-      }
-
-
-      // Validate patient
-
-      if (!patient) {
-
-        setError(
-          "Patient details not found. Please login again."
-        );
-
-        return;
-
-      }
-
-      const patientId =
-        patient.patientId || patient._id || patient.id;
-
-      const patientName =
-        patient.name || patient.patientName;
-
-      if (!patientId || !patientName) {
-
-        setError(
-          "Patient ID or name is missing. Please login again."
-        );
 
         return;
 
@@ -360,38 +327,18 @@ export default function NearbyHospitals() {
 
       setBooking(true);
 
-
-      // Appointment data
-      // Existing Appointment schema is retained
-
       const appointmentData = {
-
-        patientId: String(patientId),
-
-        patientName: patientName,
-
         disease: disease.trim(),
-
         specialist: DUMMY_DOCTOR.specialization,
-
         hospital: {
-
           name: selectedHospital.name,
-
           address: selectedHospital.address,
-
           latitude: selectedHospital.latitude,
-
           longitude: selectedHospital.longitude
-
         },
-
         doctor: {
-
           doctorId: DUMMY_DOCTOR.doctorId,
-
           name: DUMMY_DOCTOR.name,
-
           specialization: DUMMY_DOCTOR.specialization
 
         },
@@ -416,18 +363,7 @@ export default function NearbyHospitals() {
         appointmentData
       );
 
-
-      // Send booking request
-
-      const response = await axios.post(
-        `${API}/appointments`,
-        appointmentData,
-        {
-          timeout: 15000
-        }
-      );
-
-
+      const response = await axios.post(   `${API}/appointments`,      appointmentData,{      timeout: 15000} );
       if (response.data.success) {
 
         setSuccess(
@@ -905,12 +841,8 @@ export default function NearbyHospitals() {
                 />
 
               </Grid>
-
-
               {/* DATE */}
-
               <Grid item xs={12} md={6}>
-
                 <TextField
                   fullWidth
                   type="date"
@@ -926,10 +858,7 @@ export default function NearbyHospitals() {
                 />
 
               </Grid>
-
-
               {/* TIME */}
-
               <Grid item xs={12} md={6}>
 
                 <TextField
@@ -946,13 +875,7 @@ export default function NearbyHospitals() {
               </Grid>
 
             </Grid>
-
-
             <Divider sx={{ my: 3 }} />
-
-
-            {/* ACTION BUTTONS */}
-
             <Grid container spacing={2}>
 
               <Grid item xs={12} sm={4}>
@@ -968,12 +891,8 @@ export default function NearbyHospitals() {
                     textTransform: "none"
                   }}
                 >
-                  Cancel
-                </Button>
-
+                  Cancel  </Button>
               </Grid>
-
-
               <Grid item xs={12} sm={8}>
 
                 <Button
@@ -984,7 +903,7 @@ export default function NearbyHospitals() {
                       ? <CircularProgress size={18} color="inherit" />
                       : <CalendarMonthIcon />
                   }
-                  onClick={handleBooking}
+                  onClick={handleBooking()}
                   disabled={booking}
                   sx={{
                     py: 1.5,
