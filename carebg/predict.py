@@ -1,186 +1,188 @@
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 
-import joblib
-import pandas as pd
 import numpy as np
-
-# ===========================================
-# FLASK CONFIGURATION
-# ===========================================
+import pandas as pd
+import joblib
+import os
+import traceback
 
 app = Flask(__name__)
 CORS(app)
 
-# ===========================================
-# LOAD ML MODEL AND PREPROCESSING FILES
-# ===========================================
 
-model = joblib.load("models/disease_model.joblib")
-encoder = joblib.load("models/label_encoder.joblib")
-feature_columns = joblib.load("models/feature_columns.joblib")
+# =====================================================
+# LOAD TRAINED MODEL
+# =====================================================
 
-# Create a case-insensitive symptom lookup
-feature_lookup = {
-    str(column).strip().lower(): column
-    for column in feature_columns
-}
+MODEL_PATH = "models/disease_model.joblib"
+ENCODER_PATH = "models/label_encoder.joblib"
+FEATURE_PATH = "models/feature_columns.joblib"
 
-print("===================================")
-print("CareBridge Disease Prediction API")
-print("Model Loaded Successfully")
-print("Number of Symptoms:", len(feature_columns))
-print("===================================")
+try:
+    model = joblib.load(MODEL_PATH)
+    label_encoder = joblib.load(ENCODER_PATH)
+    feature_columns = joblib.load(FEATURE_PATH)
 
-# ===========================================
+    # Convert feature columns into a normal Python list
+    feature_columns = list(feature_columns)
+
+    # Create feature lookup for faster matching
+    feature_lookup = {
+        str(column).strip().lower(): index
+        for index, column in enumerate(feature_columns)
+    }
+
+    print("XGBoost model loaded successfully")
+    print("Total features:", len(feature_columns))
+
+except Exception as error:
+    print("Model loading error:", error)
+    raise
+
+
+# =====================================================
 # HOME ROUTE
-# ===========================================
+# =====================================================
 
 @app.route("/", methods=["GET"])
 def home():
+
     return jsonify({
         "success": True,
-        "message": "CareBridge Disease Prediction API Running"
+        "message": "CareBridge Disease Prediction API is running",
+        "model": "XGBoost",
+        "totalFeatures": len(feature_columns)
     })
 
 
-# ===========================================
-# DISEASE PREDICTION
-# ===========================================
+# =====================================================
+# DISEASE PREDICTION API
+# =====================================================
 
 @app.route("/predict", methods=["POST"])
 def predict():
 
     try:
 
+        # ---------------------------------------------
+        # GET REQUEST DATA
+        # ---------------------------------------------
+
         data = request.get_json(silent=True) or {}
 
         symptoms = data.get("symptoms", [])
 
-        # Validate symptoms
-        if not isinstance(symptoms, list) or not symptoms:
+        # ---------------------------------------------
+        # VALIDATE INPUT
+        # ---------------------------------------------
+
+        if not isinstance(symptoms, list) or len(symptoms) == 0:
+
             return jsonify({
                 "success": False,
                 "message": "Please provide a non-empty symptoms list."
             }), 400
 
-        # ===================================
-        # CREATE INPUT VECTOR
-        # ===================================
+        # ---------------------------------------------
+        # CREATE EMPTY FEATURE VECTOR
+        # ---------------------------------------------
 
         input_vector = np.zeros(
             len(feature_columns),
-            dtype=np.float32
+            dtype=int
         )
 
         matched_symptoms = []
         unmatched_symptoms = []
 
+        # ---------------------------------------------
+        # MATCH SYMPTOMS WITH MODEL FEATURES
+        # ---------------------------------------------
+
         for symptom in symptoms:
 
             if not isinstance(symptom, str):
+
+                unmatched_symptoms.append(str(symptom))
                 continue
 
             normalized = symptom.strip().lower()
 
             if normalized in feature_lookup:
 
-                original_column = feature_lookup[normalized]
-
-                index = feature_columns.index(original_column)
+                index = feature_lookup[normalized]
 
                 input_vector[index] = 1
 
-                matched_symptoms.append(original_column)
+                matched_symptoms.append(
+                    feature_columns[index]
+                )
 
             else:
 
                 unmatched_symptoms.append(symptom)
 
-        # Reject input if no symptom matches the model features
-        if not matched_symptoms:
+        # ---------------------------------------------
+        # CHECK MATCHED SYMPTOMS
+        # ---------------------------------------------
+
+        if len(matched_symptoms) == 0:
 
             return jsonify({
                 "success": False,
                 "message": "None of the supplied symptoms matched the model features.",
+                "matchedSymptoms": matched_symptoms,
                 "unmatchedSymptoms": unmatched_symptoms
             }), 400
 
-        # ===================================
+        # ---------------------------------------------
         # CREATE DATAFRAME
-        # ===================================
+        # ---------------------------------------------
 
-        input_df = pd.DataFrame(
+        input_data = pd.DataFrame(
             [input_vector],
             columns=feature_columns
         )
 
-        # ===================================
-        # PREDICT PROBABILITIES
-        # ===================================
+        # ---------------------------------------------
+        # MODEL PREDICTION
+        # ---------------------------------------------
 
-        if not hasattr(model, "predict_proba"):
+        probabilities = model.predict_proba(input_data)[0]
 
-            return jsonify({
-                "success": False,
-                "message": "The loaded model does not support predict_proba."
-            }), 500
+        # ---------------------------------------------
+        # GET TOP 3 PREDICTIONS
+        # ---------------------------------------------
 
-        probabilities = model.predict_proba(input_df)[0]
-
-        # IMPORTANT:
-        # Probability columns correspond to model.classes_,
-        # not necessarily to simple array indexes.
-
-        model_classes = model.classes_
-
-        # Sort probability indexes in descending order
-        top_indexes = np.argsort(probabilities)[::-1][:3]
+        top_indices = np.argsort(probabilities)[::-1][:3]
 
         predictions = []
 
-        for probability_index in top_indexes:
+        for index in top_indices:
 
-            class_value = model_classes[probability_index]
+            encoded_class = model.classes_[index]
 
-            # Convert encoded class into disease name
-            try:
+            disease_name = label_encoder.inverse_transform(
+                [encoded_class]
+            )[0]
 
-                disease = encoder.inverse_transform(
-                    [int(class_value)]
-                )[0]
-
-            except (ValueError, TypeError, IndexError):
-
-                disease = str(class_value)
-
-            confidence = round(
-                float(probabilities[probability_index]) * 100,
-                2
-            )
+            confidence = float(probabilities[index] * 100)
 
             predictions.append({
-
-                "disease": str(disease),
-
-                "confidence": confidence
-
+                "disease": str(disease_name),
+                "confidence": round(confidence, 2)
             })
 
-        # ===================================
-        # RESPONSE
-        # ===================================
-
-        print("\n========== PREDICTION ==========")
-        print("Input Symptoms:", symptoms)
-        print("Matched Symptoms:", matched_symptoms)
-        print("Top Prediction:", predictions[0])
-        print("Top 3:", predictions)
-        print("================================\n")
+        # ---------------------------------------------
+        # SUCCESS RESPONSE
+        # ---------------------------------------------
 
         return jsonify({
 
             "success": True,
+
+            "message": "Disease prediction completed successfully",
 
             "predictions": predictions,
 
@@ -188,24 +190,27 @@ def predict():
 
             "unmatchedSymptoms": unmatched_symptoms
 
-        })
+        }), 200
 
-    except Exception as e:
+    except Exception as error:
 
-        print("Prediction Error:", str(e))
+        print("Prediction error:", error)
+        traceback.print_exc()
 
         return jsonify({
 
             "success": False,
 
-            "message": str(e)
+            "message": "Prediction failed",
+
+            "error": str(error)
 
         }), 500
 
 
-# ===========================================
-# RUN SERVER
-# ===========================================
+# =====================================================
+# RUN FLASK SERVER
+# =====================================================
 
 if __name__ == "__main__":
 

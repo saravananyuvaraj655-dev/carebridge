@@ -50,7 +50,6 @@ const Patient = mongoose.model("Patient", patientSchema);
 // =====================================================
 // LOGIN LOG SCHEMA
 // =====================================================
-
 const loginLogSchema = new mongoose.Schema(
   {
     userId: {
@@ -62,6 +61,12 @@ const loginLogSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+
+    DoctorId: {
+      type: String,
+      default: null,
+    },
+
     name: {
       type: String,
       required: true,
@@ -82,7 +87,6 @@ const loginLogSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
-
 const LoginLog = mongoose.model(
   "LoginLog",
   loginLogSchema
@@ -4472,18 +4476,30 @@ app.post("/api/health-assessments", async (req, res) => {
 // =====================================================
 // RISK ASSESSMENT API - CONFIDENCE FIX
 // =====================================================
+// =====================================================
+// CAREBRIDGE RISK ASSESSMENT API
+// =====================================================
 
 app.post("/riskAssessment", async (req, res) => {
   try {
     const {
       patientId,
+      symptoms = [],
       severity,
       prediction: frontendPrediction,
       predictedDisease,
       disease: requestedDisease,
     } = req.body;
 
-    // 1. Get latest patient login
+    // 1. Validate symptoms
+    if (!Array.isArray(symptoms)) {
+      return res.status(400).json({
+        success: false,
+        message: "Symptoms must be an array.",
+      });
+    }
+
+    // 2. Find latest patient login
     const lastLogin = await LoginLog.findOne().sort({
       createdAt: -1,
       _id: -1,
@@ -4492,11 +4508,11 @@ app.post("/riskAssessment", async (req, res) => {
     if (!lastLogin || !lastLogin.PatientId) {
       return res.status(404).json({
         success: false,
-        message: "No patient login found",
+        message: "No patient login found.",
       });
     }
 
-    // 2. Find patient
+    // 3. Find patient
     const patient = await Patient.findOne({
       patientId: patientId || lastLogin.PatientId,
     });
@@ -4504,16 +4520,11 @@ app.post("/riskAssessment", async (req, res) => {
     if (!patient) {
       return res.status(404).json({
         success: false,
-        message: "Patient not found",
+        message: "Patient not found.",
       });
     }
 
-    // 3. Get latest AI prediction
-    const savedPrediction = await Prediction.findOne({
-      patientId: patient.patientId,
-    }).sort({ createdAt: -1 });
-
-    // 4. Extract prediction data
+    // 4. Extract prediction
     const getPredictionObject = (value) => {
       if (!value) return null;
 
@@ -4546,35 +4557,24 @@ app.post("/riskAssessment", async (req, res) => {
       return value;
     };
 
-    const currentPrediction =
-      getPredictionObject(frontendPrediction);
-
-    const databasePrediction =
-      getPredictionObject(savedPrediction?.predictions);
+    const savedPrediction = await Prediction.findOne({
+      patientId: patient.patientId,
+    }).sort({ createdAt: -1 });
 
     const predictionData =
-      currentPrediction || databasePrediction;
+      getPredictionObject(frontendPrediction) ||
+      getPredictionObject(savedPrediction?.predictions);
 
-    // 5. Get disease
     const disease =
       predictedDisease ||
       requestedDisease ||
       predictionData?.disease ||
-      savedPrediction?.predictions?.[0]?.disease;
+      "Not available";
 
-    if (!disease) {
-      return res.status(400).json({
-        success: false,
-        message: "Disease prediction not found",
-      });
-    }
-
-    // 6. Get actual AI confidence
+    // 5. Extract confidence
     const rawConfidence =
       predictionData?.confidence ??
       predictionData?.probability ??
-      savedPrediction?.predictions?.[0]?.confidence ??
-      savedPrediction?.predictions?.[0]?.probability ??
       null;
 
     let confidence = null;
@@ -4586,27 +4586,12 @@ app.post("/riskAssessment", async (req, res) => {
     ) {
       const value = Number(rawConfidence);
 
-      if (
-        Number.isFinite(value) &&
-        value >= 0 &&
-        value <= 100
-      ) {
-        confidence =
-          value > 0 && value <= 1
-            ? value * 100
-            : value;
-
-        confidence = Math.round(confidence * 100) / 100;
+      if (Number.isFinite(value) && value >= 0 && value <= 100) {
+        confidence = value;
       }
     }
 
-    console.log("AI Prediction:", {
-      disease,
-      rawConfidence,
-      confidence,
-    });
-
-    // 7. Convert severity
+    // 6. Normalize severity
     const severityMap = {
       low: 3,
       mild: 3,
@@ -4617,67 +4602,90 @@ app.post("/riskAssessment", async (req, res) => {
     };
 
     const numericSeverity =
-      Number.isFinite(Number(severity))
-        ? Number(severity)
+      Number.isFinite(Number(severity)) &&
+      severity !== null &&
+      severity !== ""
+        ? Math.min(10, Math.max(1, Number(severity)))
         : severityMap[
             String(severity || "moderate").toLowerCase()
           ] || 5;
 
-    // 8. Demonstration risk calculation
-    // These rules are not medically validated.
+    // 7. Normalize symptom names
+    const normalizedSymptoms = symptoms
+      .filter((item) => typeof item === "string")
+      .map((item) =>
+        item
+          .toLowerCase()
+          .replace(/_/g, " ")
+          .trim()
+      );
 
-    const highRiskDiseases = [
-      "heart attack",
-      "heart disease",
-      "stroke",
+    // 8. Emergency warning signs
+    const emergencySigns = [
+      "chest pain",
+      "difficulty breathing",
+      "shortness of breath",
+      "one sided weakness",
+      "sudden weakness",
+      "facial drooping",
+      "slurred speech",
+      "difficulty speaking",
+      "loss of consciousness",
+      "unconsciousness",
+      "severe bleeding",
+      "seizure",
     ];
 
-    const mediumRiskDiseases = [
-      "bronchial asthma",
-      "asthma",
-      "malaria",
-      "dengue",
-    ];
+    const detectedEmergencySigns = normalizedSymptoms.filter(
+      (symptom) =>
+        emergencySigns.some(
+          (sign) =>
+            symptom === sign ||
+            symptom.includes(sign)
+        )
+    );
 
-    const normalizedDisease =
-      String(disease).toLowerCase().trim();
+    // 9. Demonstration risk classification
+    // NOT a clinically validated scoring system.
 
     let risk = "Low";
     let riskScore = 30;
 
     let recommendation = [
-      "Monitor your symptoms",
-      "Get adequate rest",
-      "Consult a doctor if symptoms persist or worsen",
+      "Monitor your symptoms.",
+      "Consult a healthcare professional if symptoms persist or worsen.",
     ];
 
-    if (
-      highRiskDiseases.includes(normalizedDisease) ||
-      numericSeverity >= 8
-    ) {
+    if (detectedEmergencySigns.length > 0) {
       risk = "High";
-      riskScore = 85;
+      riskScore = 90;
 
       recommendation = [
-        "Seek prompt medical evaluation",
-        "Monitor your symptoms closely",
-        "Seek emergency care for severe symptoms",
+        "Emergency warning signs were reported.",
+        "Seek immediate emergency medical evaluation.",
+        "Do not rely on AI predictions to assess an emergency.",
       ];
-    } else if (
-      mediumRiskDiseases.includes(normalizedDisease) ||
-      numericSeverity >= 5
-    ) {
-      risk = "Medium";
-      riskScore = 65;
+    } else if (numericSeverity >= 8) {
+      risk = "High";
+      riskScore = 80;
 
       recommendation = [
-        "Consider consulting a doctor",
-        "Get adequate rest",
-        "Monitor your symptoms",
+        "Seek prompt medical evaluation.",
+        "Monitor your symptoms closely.",
+        "Consult a healthcare professional.",
+      ];
+    } else if (numericSeverity >= 5) {
+      risk = "Medium";
+      riskScore = 60;
+
+      recommendation = [
+        "Consider consulting a healthcare professional.",
+        "Monitor your symptoms.",
+        "Seek medical advice if symptoms worsen.",
       ];
     }
 
-    // 9. Save assessment
+    // 10. Save assessment
     const assessment = new RiskAssessment({
       patientId: patient.patientId,
       patientName: patient.name,
@@ -4691,9 +4699,10 @@ app.post("/riskAssessment", async (req, res) => {
 
     await assessment.save();
 
-    // 10. Return result
-    return res.json({
+    // 11. Return response
+    return res.status(200).json({
       success: true,
+      message: "Risk assessment completed successfully.",
 
       assessment: {
         _id: assessment._id,
@@ -4705,8 +4714,12 @@ app.post("/riskAssessment", async (req, res) => {
         risk: assessment.risk,
         riskScore: assessment.riskScore,
         recommendation: assessment.recommendation,
+        emergencySigns: detectedEmergencySigns,
         createdAt: assessment.createdAt,
       },
+
+      disclaimer:
+        "This is a demonstration screening result, not a clinically validated risk assessment.",
     });
 
   } catch (error) {
@@ -4718,7 +4731,6 @@ app.post("/riskAssessment", async (req, res) => {
     });
   }
 });
-
 // =============================================
 // ADMIN - GET ALL DOCTORS
 // =============================================
@@ -4805,6 +4817,54 @@ app.put("/admin/doctors/:doctorId", async (req, res) => {
     });
   }
 });
+
+
+app.get("/doctor/appointments", async (req, res) => {
+  try {
+    // Fetch every appointment from MongoDB
+    const appointments = await Appointment.find()
+      .sort({ createdAt: -1 })
+      .lean();
+
+    // Calculate appointment statistics
+    const statistics = {
+      totalAppointments: appointments.length,
+
+      pendingAppointments: appointments.filter(
+        (a) => a.status === "Pending"
+      ).length,
+
+      confirmedAppointments: appointments.filter(
+        (a) => a.status === "Confirmed"
+      ).length,
+
+      completedAppointments: appointments.filter(
+        (a) => a.status === "Completed"
+      ).length,
+
+      cancelledAppointments: appointments.filter(
+        (a) => a.status === "Cancelled"
+      ).length,
+    };
+
+    return res.status(200).json({
+      success: true,
+      message: "All appointments fetched successfully",
+      statistics,
+      appointments,
+    });
+
+  } catch (error) {
+    console.error("Doctor Appointments Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to fetch appointments",
+      error: error.message,
+    });
+  }
+});
+
 
 app.get("/admin/doctors", async (req, res) => {
   try {

@@ -23,7 +23,6 @@ import RefreshIcon from "@mui/icons-material/Refresh";
 
 const API = "http://localhost:5000";
 
-// Dummy doctor for appointment booking
 const DUMMY_DOCTOR = {
   doctorId: "DOC001",
   name: "Dr. Arun Kumar",
@@ -32,32 +31,21 @@ const DUMMY_DOCTOR = {
 
 export default function NearbyHospitals() {
 
-  // ================================
   // STATES
-  // ================================
 
   const [hospitals, setHospitals] = useState([]);
-
   const [location, setLocation] = useState(null);
-
   const [selectedHospital, setSelectedHospital] = useState(null);
-
   const [patient, setPatient] = useState(null);
 
-  const [disease, setDisease] = useState(
-    "General Consultation"
-  );
-
+  const [disease, setDisease] = useState("General Consultation");
   const [date, setDate] = useState("");
-
   const [time, setTime] = useState("");
 
   const [loading, setLoading] = useState(true);
-
   const [booking, setBooking] = useState(false);
 
   const [error, setError] = useState("");
-
   const [success, setSuccess] = useState("");
 
   const locationRequested = useRef(false);
@@ -65,44 +53,51 @@ export default function NearbyHospitals() {
   const today = new Date().toLocaleDateString("en-CA");
 
 
-  // ================================
   // GET PATIENT DETAILS
-  // ================================
 
   useEffect(() => {
 
     try {
 
       const storedUser = localStorage.getItem("user");
+      const storedPatient = localStorage.getItem("patient");
+
+      let userData = null;
 
       if (storedUser) {
-
-        const parsedUser = JSON.parse(storedUser);
-
-        setPatient(parsedUser);
-
+        userData = JSON.parse(storedUser);
+      } else if (storedPatient) {
+        userData = JSON.parse(storedPatient);
       }
+
+      // Support common nested login response structures
+      if (userData?.user) {
+        userData = userData.user;
+      }
+
+      if (userData?.patient) {
+        userData = userData.patient;
+      }
+
+      setPatient(userData);
 
     } catch (err) {
 
       console.error("Patient data error:", err);
+      setPatient(null);
 
     }
 
   }, []);
 
 
-  // ================================
-  // FETCH NEARBY HOSPITALS
-  // ================================
+  // FETCH HOSPITALS
 
   const fetchNearbyHospitals = async (lat, lon) => {
 
     try {
 
       setError("");
-
-      console.log("Fetching hospitals from MongoDB...");
 
       const response = await axios.get(
         `${API}/nearbyHospitals`,
@@ -117,9 +112,7 @@ export default function NearbyHospitals() {
 
       if (response.data.success) {
 
-        setHospitals(
-          response.data.hospitals || []
-        );
+        setHospitals(response.data.hospitals || []);
 
         console.log(
           "Hospitals loaded:",
@@ -148,7 +141,7 @@ export default function NearbyHospitals() {
 
       setError(
         err.response?.data?.message ||
-        "Unable to connect to the hospital server. Please try again."
+        "Unable to connect to hospital server."
       );
 
     } finally {
@@ -160,26 +153,18 @@ export default function NearbyHospitals() {
   };
 
 
-  // ================================
-  // GET PATIENT GPS LOCATION
-  // ================================
+  // GET GPS LOCATION
 
   const getPatientLocation = () => {
 
     setLoading(true);
-
     setError("");
-
     setSuccess("");
 
     if (!navigator.geolocation) {
 
-      setError(
-        "GPS is not supported by this browser."
-      );
-
+      setError("GPS is not supported by this browser.");
       setLoading(false);
-
       return;
 
     }
@@ -189,7 +174,6 @@ export default function NearbyHospitals() {
       async (position) => {
 
         const lat = position.coords.latitude;
-
         const lon = position.coords.longitude;
 
         const patientLocation = {
@@ -207,25 +191,17 @@ export default function NearbyHospitals() {
 
         console.error("GPS Error:", err);
 
-        let message =
-          "Unable to detect your location. Please try again.";
+        let message = "Unable to detect your location.";
 
         if (err.code === 1) {
-
           message = "Please allow GPS permission.";
-
         } else if (err.code === 2) {
-
           message = "Your current location is unavailable.";
-
         } else if (err.code === 3) {
-
           message = "GPS request timed out. Please try again.";
-
         }
 
         setError(message);
-
         setLoading(false);
 
       },
@@ -241,9 +217,7 @@ export default function NearbyHospitals() {
   };
 
 
-  // ================================
   // INITIAL LOCATION
-  // ================================
 
   useEffect(() => {
 
@@ -256,57 +230,48 @@ export default function NearbyHospitals() {
   }, []);
 
 
-  // ================================
   // BOOK APPOINTMENT
-  // ================================
 
   const handleBooking = async () => {
 
+    if (booking) return;
+
     try {
+
       setError("");
       setSuccess("");
+
       // Validate hospital
 
       if (!selectedHospital) {
 
         setError("Please select a hospital.");
-
         return;
 
       }
 
-
-      // Validate appointment date and time
+      // Validate date and time
 
       if (!date || !time) {
 
-        setError(
-          "Please select appointment date and time."
-        );
-
+        setError("Please select appointment date and time.");
         return;
 
       }
 
       if (date < today) {
 
-        setError(
-          "Please select a valid appointment date."
-        );
-
+        setError("Please select a valid appointment date.");
         return;
 
       }
 
 
-      // Validate consultation reason
+      // Validate reason
 
       if (!disease.trim()) {
 
-        setError(
-          "Please enter consultation reason."
-        );
-
+        setError("Please enter consultation reason.");
         return;
 
       }
@@ -316,29 +281,40 @@ export default function NearbyHospitals() {
 
       if (!location) {
 
-        setError(
-          "Patient GPS location is unavailable."
-        );
-
+        setError("Patient GPS location is unavailable.");
         return;
 
       }
 
-
       setBooking(true);
 
+
+      // APPOINTMENT DATA
+
       const appointmentData = {
+
         disease: disease.trim(),
+
         specialist: DUMMY_DOCTOR.specialization,
+
         hospital: {
+
           name: selectedHospital.name,
+
           address: selectedHospital.address,
+
           latitude: selectedHospital.latitude,
+
           longitude: selectedHospital.longitude
+
         },
+
         doctor: {
+
           doctorId: DUMMY_DOCTOR.doctorId,
+
           name: DUMMY_DOCTOR.name,
+
           specialization: DUMMY_DOCTOR.specialization
 
         },
@@ -358,22 +334,25 @@ export default function NearbyHospitals() {
       };
 
 
-      console.log(
-        "Booking appointment:",
-        appointmentData
+      console.log("Appointment Data:", appointmentData);
+      // API REQUEST
+
+      const response = await axios.post(
+        `${API}/appointments`,
+        appointmentData,
+        {
+          timeout: 15000
+        }
       );
 
-      const response = await axios.post(   `${API}/appointments`,      appointmentData,{      timeout: 15000} );
+
       if (response.data.success) {
 
-        setSuccess(
-          "Appointment booked successfully!"
-        );
+        setSuccess("Appointment booked successfully!");
 
         setSelectedHospital(null);
 
         setDate("");
-
         setTime("");
 
         setDisease("General Consultation");
@@ -408,9 +387,7 @@ export default function NearbyHospitals() {
   };
 
 
-  // ================================
   // LOADING SCREEN
-  // ================================
 
   if (loading) {
 
@@ -429,18 +406,11 @@ export default function NearbyHospitals() {
 
         <CircularProgress size={45} />
 
-        <Typography
-          mt={2}
-          fontWeight={600}
-        >
+        <Typography mt={2} fontWeight={600}>
           Finding Nearby Hospitals...
         </Typography>
 
-        <Typography
-          mt={1}
-          color="text.secondary"
-          fontSize={14}
-        >
+        <Typography mt={1} color="text.secondary">
           Detecting your GPS location.
         </Typography>
 
@@ -451,9 +421,7 @@ export default function NearbyHospitals() {
   }
 
 
-  // ================================
   // MAIN UI
-  // ================================
 
   return (
 
@@ -467,7 +435,6 @@ export default function NearbyHospitals() {
     >
 
       <Container maxWidth="lg">
-
 
         {/* HEADER */}
 
@@ -499,10 +466,7 @@ export default function NearbyHospitals() {
                 Nearby Hospitals
               </Typography>
 
-              <Typography
-                color="text.secondary"
-                mt={1}
-              >
+              <Typography color="text.secondary" mt={1}>
                 Find healthcare facilities near your current location.
               </Typography>
 
@@ -512,12 +476,12 @@ export default function NearbyHospitals() {
               variant="outlined"
               startIcon={<RefreshIcon />}
               onClick={getPatientLocation}
+              disabled={loading}
             >
               Refresh Location
             </Button>
 
           </Box>
-
 
           {location && (
 
@@ -534,7 +498,7 @@ export default function NearbyHospitals() {
         </Paper>
 
 
-        {/* ERROR MESSAGE */}
+        {/* ERROR */}
 
         {error && (
 
@@ -549,7 +513,7 @@ export default function NearbyHospitals() {
         )}
 
 
-        {/* SUCCESS MESSAGE */}
+        {/* SUCCESS */}
 
         {success && (
 
@@ -575,10 +539,7 @@ export default function NearbyHospitals() {
           Hospitals Near You
         </Typography>
 
-        <Typography
-          color="text.secondary"
-          mb={3}
-        >
+        <Typography color="text.secondary" mb={3}>
           Select a healthcare facility to book your appointment.
         </Typography>
 
@@ -618,8 +579,6 @@ export default function NearbyHospitals() {
                   }}
                 >
 
-                  {/* HOSPITAL NAME */}
-
                   <Box
                     display="flex"
                     gap={2}
@@ -656,11 +615,7 @@ export default function NearbyHospitals() {
 
                   </Box>
 
-
                   <Divider sx={{ my: 2 }} />
-
-
-                  {/* ADDRESS */}
 
                   <Typography
                     fontSize={13}
@@ -668,9 +623,6 @@ export default function NearbyHospitals() {
                   >
                     {hospital.address}
                   </Typography>
-
-
-                  {/* DISTANCE */}
 
                   <Box
                     display="flex"
@@ -696,9 +648,6 @@ export default function NearbyHospitals() {
 
                   </Box>
 
-
-                  {/* OPENING HOURS */}
-
                   {hospital.openingHours && (
 
                     <Typography
@@ -711,9 +660,6 @@ export default function NearbyHospitals() {
 
                   )}
 
-
-                  {/* OPERATOR */}
-
                   {hospital.operator && (
 
                     <Typography
@@ -725,9 +671,6 @@ export default function NearbyHospitals() {
                     </Typography>
 
                   )}
-
-
-                  {/* SELECT BUTTON */}
 
                   <Button
                     fullWidth
@@ -747,9 +690,7 @@ export default function NearbyHospitals() {
                     onClick={() => {
 
                       setSelectedHospital(hospital);
-
                       setError("");
-
                       setSuccess("");
 
                     }}
@@ -774,7 +715,7 @@ export default function NearbyHospitals() {
           !error && (
 
             <Alert severity="info">
-              No nearby healthcare facilities found within the search radius.
+              No nearby healthcare facilities found.
             </Alert>
 
           )
@@ -812,10 +753,7 @@ export default function NearbyHospitals() {
               Selected Hospital: {selectedHospital.name}
             </Typography>
 
-
             <Grid container spacing={3}>
-
-              {/* CONSULTATION REASON */}
 
               <Grid item xs={12}>
 
@@ -828,9 +766,6 @@ export default function NearbyHospitals() {
 
               </Grid>
 
-
-              {/* DOCTOR */}
-
               <Grid item xs={12}>
 
                 <TextField
@@ -841,33 +776,28 @@ export default function NearbyHospitals() {
                 />
 
               </Grid>
-              {/* DATE */}
+
               <Grid item xs={12} md={6}>
+
                 <TextField
                   fullWidth
                   type="date"
                   label="Appointment Date"
-                  InputLabelProps={{
-                    shrink: true
-                  }}
-                  inputProps={{
-                    min: today
-                  }}
+                  InputLabelProps={{ shrink: true }}
+                  inputProps={{ min: today }}
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
                 />
 
               </Grid>
-              {/* TIME */}
+
               <Grid item xs={12} md={6}>
 
                 <TextField
                   fullWidth
                   type="time"
                   label="Appointment Time"
-                  InputLabelProps={{
-                    shrink: true
-                  }}
+                  InputLabelProps={{ shrink: true }}
                   value={time}
                   onChange={(e) => setTime(e.target.value)}
                 />
@@ -875,7 +805,9 @@ export default function NearbyHospitals() {
               </Grid>
 
             </Grid>
+
             <Divider sx={{ my: 3 }} />
+
             <Grid container spacing={2}>
 
               <Grid item xs={12} sm={4}>
@@ -891,8 +823,11 @@ export default function NearbyHospitals() {
                     textTransform: "none"
                   }}
                 >
-                  Cancel  </Button>
+                  Cancel
+                </Button>
+
               </Grid>
+
               <Grid item xs={12} sm={8}>
 
                 <Button
@@ -903,7 +838,10 @@ export default function NearbyHospitals() {
                       ? <CircularProgress size={18} color="inherit" />
                       : <CalendarMonthIcon />
                   }
-                  onClick={handleBooking()}
+
+                  // IMPORTANT: Do not add parentheses here
+                  onClick={handleBooking}
+
                   disabled={booking}
                   sx={{
                     py: 1.5,

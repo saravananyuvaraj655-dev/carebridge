@@ -65,7 +65,8 @@ export default function DiseasePrediction() {
         }
 
         const disease = validPredictions[0]?.disease;
-   console.log(disease);
+        console.log(disease);
+
         if (!disease || typeof disease !== "string") {
           setError("The predicted disease name is unavailable.");
           return;
@@ -250,8 +251,7 @@ export default function DiseasePrediction() {
       </Box>
     );
   }
-
-  return (
+    return (
     <Box
       sx={{
         minHeight: "100vh",
@@ -632,8 +632,7 @@ export default function DiseasePrediction() {
               </Paper>
             </Box>
           </Box>
-
-          {/* RISK MESSAGE */}
+                    {/* RISK MESSAGE */}
 
           <Box
             sx={{
@@ -663,77 +662,73 @@ export default function DiseasePrediction() {
             </Typography>
           </Box>
 
-          {/* APPOINTMENT BUTTON */}
+          {/* RISK ASSESSMENT AND APPOINTMENT BUTTONS */}
 
-          ```jsx
-{/* RISK ASSESSMENT AND APPOINTMENT BUTTONS */}
+          <Box
+            sx={{
+              display: "flex",
+              justifyContent: "center",
+              flexWrap: "wrap",
+              gap: 2,
+              mt: 3,
+            }}
+          >
+            <Box
+              component="button"
+              type="button"
+              onClick={() => {
+                localStorage.setItem(
+                  "prediction",
+                  JSON.stringify(predictions[0].disease)
+                );
 
-<Box
-  sx={{
-    display: "flex",
-    justifyContent: "center",
-    flexWrap: "wrap",
-    gap: 2,
-    mt: 3,
-  }}
->
-  <Box
-    component="button"
-    type="button"
-    onClick={() => {
-      localStorage.setItem(
-        "prediction",
-        JSON.stringify(predictions[0].disease)
-      );
+                localStorage.setItem(
+                  "selectedSymptoms",
+                  JSON.stringify(symptoms)
+                );
 
-      localStorage.setItem(
-        "selectedSymptoms",
-        JSON.stringify(symptoms)
-      );
+                router.push("/riskassessment");
+              }}
+              sx={{
+                border: "none",
+                bgcolor: "#0f766e",
+                color: "white",
+                px: 4,
+                py: 1.5,
+                borderRadius: 2,
+                fontSize: 15,
+                fontWeight: "bold",
+                cursor: "pointer",
+                "&:hover": {
+                  bgcolor: "#115e59",
+                },
+              }}
+            >
+              🛡️ Risk Assessment
+            </Box>
 
-      router.push("/riskassessment");
-    }}
-    sx={{
-      border: "none",
-      bgcolor: "#0f766e",
-      color: "white",
-      px: 4,
-      py: 1.5,
-      borderRadius: 2,
-      fontSize: 15,
-      fontWeight: "bold",
-      cursor: "pointer",
-      "&:hover": {
-        bgcolor: "#115e59",
-      },
-    }}
-  >
-    🛡️ Risk Assessment
-  </Box>
-
-  <Box
-    component="button"
-    type="button"
-    onClick={() => router.push("/nearbyhospitals")}
-    sx={{
-      border: "none",
-      bgcolor: "#1976d2",
-      color: "white",
-      px: 4,
-      py: 1.5,
-      borderRadius: 2,
-      fontSize: 15,
-      fontWeight: "bold",
-      cursor: "pointer",
-      "&:hover": {
-        bgcolor: "#125aa3",
-      },
-    }}
-  >
-    🏥 Book Appointment
-  </Box>
-</Box>
-
+            <Box
+              component="button"
+              type="button"
+              onClick={() => router.push("/nearbyhospitals")}
+              sx={{
+                border: "none",
+                bgcolor: "#1976d2",
+                color: "white",
+                px: 4,
+                py: 1.5,
+                borderRadius: 2,
+                fontSize: 15,
+                fontWeight: "bold",
+                cursor: "pointer",
+                "&:hover": {
+                  bgcolor: "#125aa3",
+                },
+              }}
+            >
+              🏥 Book Appointment
+            </Box>
+          </Box>
 
           {/* DISCLAIMER */}
 
