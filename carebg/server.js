@@ -91,6 +91,129 @@ const LoginLog = mongoose.model(
   "LoginLog",
   loginLogSchema
 );
+// =====================================================
+// MEDICAL REPORT SCHEMA
+// =====================================================
+
+const medicalReportSchema = new mongoose.Schema({
+
+  reportId: {
+    type: String,
+    unique: true
+  },
+
+  patientId: {
+    type: String,
+    required: true
+  },
+
+  patientName: {
+    type: String,
+    required: true
+  },
+
+  reportName: {
+    type: String,
+    required: true
+  },
+
+  reportType: {
+    type: String,
+    required: true
+  },
+
+  fileName: {
+    type: String,
+    required: true
+  },
+
+  filePath: {
+    type: String,
+    required: true
+  },
+
+  fileSize: {
+    type: Number
+  },
+
+  uploadDate: {
+    type: Date,
+    default: Date.now
+  }
+
+}, { timestamps: true });
+
+const MedicalReport = mongoose.model(
+  "MedicalReport",
+  medicalReportSchema
+);
+
+// =====================================================
+// MEDICAL REPORT UPLOAD CONFIGURATION
+// =====================================================
+
+const multer = require("multer");
+const path = require("path");
+const fs = require("fs");
+
+const reportDirectory = path.join(
+  __dirname,
+  "uploads",
+  "medical-reports"
+);
+
+if (!fs.existsSync(reportDirectory)) {
+  fs.mkdirSync(reportDirectory, {
+    recursive: true
+  });
+}
+
+const storage = multer.diskStorage({
+
+  destination: (req, file, cb) => {
+    cb(null, reportDirectory);
+  },
+
+  filename: (req, file, cb) => {
+
+    const uniqueName =
+      Date.now() +
+      "-" +
+      Math.round(Math.random() * 1E9) +
+      path.extname(file.originalname);
+
+    cb(null, uniqueName);
+
+  }
+
+});
+
+const upload = multer({
+
+  storage,
+
+  limits: {
+    fileSize: 5 * 1024 * 1024
+  },
+
+  fileFilter: (req, file, cb) => {
+
+    const allowedTypes = [
+      "application/pdf",
+      "image/jpeg",
+      "image/png"
+    ];
+
+    if (allowedTypes.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error("Only PDF, JPG and PNG files are allowed."));
+    }
+
+  }
+
+});
+
 
 
 // =====================================================
@@ -1065,6 +1188,318 @@ app.get("/", (req, res) => {
   res.send("🚀 CareBridge Backend Running...");
 });
 
+// =====================================================
+// UPLOAD MEDICAL REPORT API
+// =====================================================
+app.post(
+  "/medical-reports/upload",
+  upload.single("report"),
+  async (req, res) => {
+    try {
+      // Retrieve latest patient login
+      const lastLogin = await LoginLog.findOne({
+        role: "patient"
+      }).sort({ createdAt: -1 });
+
+      if (!lastLogin) {
+        if (req.file) fs.unlinkSync(req.file.path);
+
+        return res.status(401).json({
+          success: false,
+          message: "Patient login not found. Please login again."
+        });
+      }
+
+      // Retrieve patient details from LoginLog
+      const patientId = lastLogin.PatientId || lastLogin.userId;
+      const patientName = lastLogin.name;
+
+      const { reportName, reportType } = req.body;
+
+      if (
+        !patientId ||
+        !patientName ||
+        !reportName ||
+        !reportType ||
+        !req.file
+      ) {
+        if (req.file) fs.unlinkSync(req.file.path);
+
+        return res.status(400).json({
+          success: false,
+          message: "All report details are required."
+        });
+      }
+
+      // Save medical report
+      const newReport = new MedicalReport({
+        reportId: "REP" + Date.now(),
+        patientId,
+        patientName,
+        reportName,
+        reportType,
+        fileName: req.file.originalname,
+        filePath: req.file.path,
+        fileSize: req.file.size
+      });
+
+      await newReport.save();
+
+      res.status(201).json({
+        success: true,
+        message: "Medical report uploaded successfully",
+        report: newReport
+      });
+
+    } catch (error) {
+      console.error("Medical Report Upload Error:", error);
+
+      res.status(500).json({
+        success: false,
+        message: "Failed to upload medical report",
+        error: error.message
+      });
+    }
+  }
+);
+
+// =====================================================
+// GET PATIENT MEDICAL REPORTS API
+// =====================================================
+
+app.get("/medical-reports/patient/:patientId", async (req, res) => {
+
+  try {
+
+    const { patientId } = req.params;
+
+    if (!patientId) {
+
+      return res.status(400).json({
+        success: false,
+        message: "Patient ID is required."
+      });
+
+    }
+
+    // Fetch patient reports
+
+    const reports = await MedicalReport.find({
+      patientId: patientId
+    }).sort({
+      uploadDate: -1
+    });
+
+    return res.status(200).json({
+
+      success: true,
+
+      message: "Medical reports fetched successfully.",
+
+      totalReports: reports.length,
+
+      reports
+
+    });
+
+  } catch (error) {
+
+    console.error("Fetch Medical Reports Error:", error);
+
+    return res.status(500).json({
+
+      success: false,
+
+      message: "Unable to fetch medical reports.",
+
+      error: error.message
+
+    });
+
+  }
+
+});
+// =====================================================
+// VIEW / DOWNLOAD MEDICAL REPORT API
+// =====================================================
+
+app.get("/medical-reports/view/:reportId", async (req, res) => {
+
+  try {
+
+    const { reportId } = req.params;
+
+    const report = await MedicalReport.findOne({
+      reportId
+    });
+
+    if (!report) {
+
+      return res.status(404).json({
+        success: false,
+        message: "Medical report not found."
+      });
+
+    }
+
+    const filePath = path.resolve(report.filePath);
+
+    if (!fs.existsSync(filePath)) {
+
+      return res.status(404).json({
+        success: false,
+        message: "Report file not found on server."
+      });
+
+    }
+
+    const extension = path.extname(report.fileName).toLowerCase();
+
+    const contentTypes = {
+      ".pdf": "application/pdf",
+      ".jpg": "image/jpeg",
+      ".jpeg": "image/jpeg",
+      ".png": "image/png"
+    };
+
+    res.setHeader(
+      "Content-Type",
+      contentTypes[extension] || "application/octet-stream"
+    );
+
+    res.setHeader(
+      "Content-Disposition",
+      `inline; filename="${path.basename(report.fileName)}"`
+    );
+
+    return res.sendFile(filePath);
+
+  } catch (error) {
+
+    console.error("View Medical Report Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to view medical report."
+    });
+
+  }
+
+});
+// =====================================================
+// DOWNLOAD MEDICAL REPORT API
+// =====================================================
+
+app.get("/medical-reports/download/:reportId", async (req, res) => {
+
+  try {
+
+    const report = await MedicalReport.findOne({
+      reportId: req.params.reportId
+    });
+
+    if (!report) {
+
+      return res.status(404).json({
+        success: false,
+        message: "Medical report not found."
+      });
+
+    }
+
+    const filePath = path.resolve(report.filePath);
+
+    if (!fs.existsSync(filePath)) {
+
+      return res.status(404).json({
+        success: false,
+        message: "Report file not found."
+      });
+
+    }
+
+    return res.download(
+      filePath,
+      path.basename(report.fileName)
+    );
+
+  } catch (error) {
+
+    console.error("Download Report Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to download medical report."
+    });
+
+  }
+
+});
+
+// =====================================================
+// DELETE MEDICAL REPORT API
+// =====================================================
+
+app.delete("/medical-reports/delete/:reportId", async (req, res) => {
+
+  try {
+
+    const { reportId } = req.params;
+
+    // Find report
+
+    const report = await MedicalReport.findOne({
+      reportId
+    });
+
+    if (!report) {
+
+      return res.status(404).json({
+        success: false,
+        message: "Medical report not found."
+      });
+
+    }
+
+    // Delete physical file
+
+    const filePath = path.resolve(report.filePath);
+
+    if (fs.existsSync(filePath)) {
+
+      fs.unlinkSync(filePath);
+
+    }
+
+    // Delete MongoDB record
+
+    await MedicalReport.deleteOne({
+      reportId
+    });
+
+    return res.status(200).json({
+
+      success: true,
+
+      message: "Medical report deleted successfully."
+
+    });
+
+  } catch (error) {
+
+    console.error("Delete Medical Report Error:", error);
+
+    return res.status(500).json({
+
+      success: false,
+
+      message: "Unable to delete medical report."
+
+    });
+
+  }
+
+});
 
 // =====================================================
 // REGISTER
