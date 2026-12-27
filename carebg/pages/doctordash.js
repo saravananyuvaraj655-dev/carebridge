@@ -134,7 +134,7 @@ export default function DoctorDashboard() {
   const handleViewReports = (appointment) => {
 
     router.push({
-      pathname: "/doctor/patient-reports",
+      pathname: "/patientreport",
 
       query: {
         patientId: appointment.patientId,

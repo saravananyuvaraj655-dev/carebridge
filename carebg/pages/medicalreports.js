@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import axios from "axios";
 
 import {
@@ -23,6 +23,7 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
+  Stack,
   Divider
 } from "@mui/material";
 
@@ -33,14 +34,19 @@ import VisibilityIcon from "@mui/icons-material/Visibility";
 import DownloadIcon from "@mui/icons-material/Download";
 import DeleteIcon from "@mui/icons-material/Delete";
 import MedicalInformationIcon from "@mui/icons-material/MedicalInformation";
+import RefreshIcon from "@mui/icons-material/Refresh";
 
 const API = "http://localhost:5000";
 
 export default function MedicalReports() {
 
-  const [reports, setReports] = useState([]);
+  // =====================================================
+  // STATES
+  // =====================================================
 
   const [patient, setPatient] = useState(null);
+
+  const [reports, setReports] = useState([]);
 
   const [reportName, setReportName] = useState("");
   const [reportType, setReportType] = useState("");
@@ -49,6 +55,7 @@ export default function MedicalReports() {
 
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const [actionLoading, setActionLoading] = useState(null);
 
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -56,64 +63,88 @@ export default function MedicalReports() {
   const [deleteDialog, setDeleteDialog] = useState(false);
   const [selectedReport, setSelectedReport] = useState(null);
 
+  const [fileInputKey, setFileInputKey] = useState(0);
+
 
   // =====================================================
-  // GET PATIENT DATA
+  // GET AUTHENTICATED PATIENT PROFILE
   // =====================================================
 
-  useEffect(() => {
+  const fetchPatient = useCallback(async () => {
 
-    const storedUser = localStorage.getItem("user");
+    const token = localStorage.getItem("token");
 
-    if (!storedUser) {
-
-      setError("Please log in to access your medical reports.");
-      setLoading(false);
-      return;
-
+    if (!token) {
+      throw new Error("Please log in to access your medical reports.");
     }
 
-    try {
-
-      const parsedUser = JSON.parse(storedUser);
-
-      const patientData =
-        parsedUser.patient ||
-        parsedUser.user ||
-        parsedUser;
-
-      const patientId =
-        patientData.patientId ||
-        patientData.PatientId ||
-        patientData._id ||
-        patientData.id;
-
-      if (!patientId) {
-
-        setError("Patient ID not found. Please log in again.");
-        setLoading(false);
-        return;
-
+    const response = await axios.get(
+      `${API}/patient/profile`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`
+        }
       }
+    );
 
-      const patientInfo = {
-        patientId,
-        patientName:
-          patientData.name ||
-          patientData.patientName ||
-          ""
-      };
+    const patientData = response.data.patient;
 
-      setPatient(patientInfo);
+    if (!patientData) {
+      throw new Error("Patient information not found.");
+    }
 
-      fetchReports(patientId);
+    const patientInfo = {
 
-    } catch (err) {
+      patientId:
+        patientData.patientId ||
+        patientData.PatientId,
 
-      console.error(err);
+      patientName:
+        patientData.name ||
+        patientData.patientName ||
+        "",
 
-      setError("Unable to read patient information.");
-      setLoading(false);
+      email: patientData.email || "",
+      phone: patientData.phone || ""
+
+    };
+
+    if (!patientInfo.patientId) {
+      throw new Error("Patient ID not found in profile.");
+    }
+
+    if (!patientInfo.patientName) {
+      throw new Error("Patient name not found in profile.");
+    }
+
+    setPatient(patientInfo);
+
+    return patientInfo;
+
+  }, []);
+
+
+  // =====================================================
+  // FETCH PATIENT REPORTS
+  // =====================================================
+
+  const fetchReports = useCallback(async (patientId) => {
+
+    if (!patientId) return;
+
+    const response = await axios.get(
+      `${API}/medical-reports/patient/${encodeURIComponent(patientId)}`
+    );
+
+    if (response.data.success) {
+
+      setReports(response.data.reports || []);
+
+    } else {
+
+      throw new Error(
+        response.data.message || "Unable to fetch medical reports."
+      );
 
     }
 
@@ -121,29 +152,30 @@ export default function MedicalReports() {
 
 
   // =====================================================
-  // FETCH REPORTS
+  // INITIAL PAGE LOAD
   // =====================================================
 
-  const fetchReports = async (patientId) => {
+  const loadPage = useCallback(async () => {
 
     try {
 
-      const response = await axios.get(
-        `${API}/medical-reports/patient/${patientId}`
-      );
+      setLoading(true);
+      setError("");
 
-      if (response.data.success) {
+      const patientInfo = await fetchPatient();
 
-        setReports(response.data.reports || []);
-
-      }
+      await fetchReports(patientInfo.patientId);
 
     } catch (err) {
 
-      console.error("Fetch Reports Error:", err);
+      console.error(
+        "Medical Reports Loading Error:",
+        err.response?.data || err
+      );
 
       setError(
         err.response?.data?.message ||
+        err.message ||
         "Unable to load medical reports."
       );
 
@@ -153,7 +185,14 @@ export default function MedicalReports() {
 
     }
 
-  };
+  }, [fetchPatient, fetchReports]);
+
+
+  useEffect(() => {
+
+    loadPage();
+
+  }, [loadPage]);
 
 
   // =====================================================
@@ -162,9 +201,12 @@ export default function MedicalReports() {
 
   const handleFileChange = (event) => {
 
-    const selectedFile = event.target.files[0];
+    const selectedFile = event.target.files?.[0];
 
     if (!selectedFile) return;
+
+    setError("");
+    setSuccess("");
 
     const allowedTypes = [
       "application/pdf",
@@ -175,7 +217,10 @@ export default function MedicalReports() {
     if (!allowedTypes.includes(selectedFile.type)) {
 
       setError("Only PDF, JPG and PNG files are allowed.");
+
       setFile(null);
+      setFileInputKey(previous => previous + 1);
+
       return;
 
     }
@@ -183,19 +228,21 @@ export default function MedicalReports() {
     if (selectedFile.size > 5 * 1024 * 1024) {
 
       setError("File size must be less than 5 MB.");
+
       setFile(null);
+      setFileInputKey(previous => previous + 1);
+
       return;
 
     }
 
     setFile(selectedFile);
-    setError("");
 
   };
 
 
   // =====================================================
-  // UPLOAD REPORT
+  // UPLOAD MEDICAL REPORT
   // =====================================================
 
   const handleUpload = async () => {
@@ -203,17 +250,18 @@ export default function MedicalReports() {
     setError("");
     setSuccess("");
 
-    if (!patient) {
+    if (!patient || !patient.patientId) {
 
-      setError("Patient information is missing.");
+      setError("Patient information is missing. Please log in again.");
+
       return;
 
     }
-console.log("User:", localStorage.getItem("user"));
-console.log("Patient:", localStorage.getItem("patient"));
+
     if (!reportName.trim() || !reportType || !file) {
 
-      setError("Please enter all report details and select a file.");
+      setError("Please enter the report name, report type and select a file.");
+
       return;
 
     }
@@ -226,18 +274,38 @@ console.log("Patient:", localStorage.getItem("patient"));
 
       formData.append("patientId", patient.patientId);
       formData.append("patientName", patient.patientName);
-      formData.append("reportName", reportName);
+
+      formData.append("reportName", reportName.trim());
       formData.append("reportType", reportType);
+
       formData.append("report", file);
-console.log("Patient ID:", patientId);
-console.log("Patient Name:", patientName);
-console.log("Report Name:", reportName);
-console.log("Report Type:", reportType);
-console.log("Selected File:", file);
+
+
+      // Debug information
+
+      console.log("Uploading Medical Report");
+
+      console.log("Patient ID:", patient.patientId);
+      console.log("Patient Name:", patient.patientName);
+
+      console.log("Report Name:", reportName);
+      console.log("Report Type:", reportType);
+
+      console.log("Selected File:", file.name);
+
+
+      const token = localStorage.getItem("token");
+
       const response = await axios.post(
         `${API}/medical-reports/upload`,
-        formData
+        formData,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`
+          }
+        }
       );
+
 
       if (response.data.success) {
 
@@ -247,16 +315,28 @@ console.log("Selected File:", file);
         setReportType("");
         setFile(null);
 
+        setFileInputKey(previous => previous + 1);
+
         await fetchReports(patient.patientId);
+
+      } else {
+
+        setError(
+          response.data.message || "Medical report upload failed."
+        );
 
       }
 
     } catch (err) {
 
-      console.error("Upload Error:", err);
+      console.error(
+        "Medical Report Upload Error:",
+        err.response?.data || err
+      );
 
       setError(
         err.response?.data?.message ||
+        err.message ||
         "Unable to upload medical report."
       );
 
@@ -270,35 +350,66 @@ console.log("Selected File:", file);
 
 
   // =====================================================
-  // VIEW REPORT
+  // VIEW MEDICAL REPORT
   // =====================================================
 
-  const handleView = async (reportId) => {
+  const handleView = async (report) => {
 
     try {
 
+      setActionLoading(`${report.reportId}-view`);
+      setError("");
+
       const response = await axios.get(
-        `${API}/medical-reports/view/${reportId}`,
+        `${API}/medical-reports/view/${report.reportId}`,
         {
           responseType: "blob"
         }
       );
 
-      const blob = new Blob([response.data]);
+      const blob = new Blob(
+        [response.data],
+        {
+          type: response.headers["content-type"] ||
+            "application/octet-stream"
+        }
+      );
 
       const fileURL = window.URL.createObjectURL(blob);
 
-      window.open(fileURL, "_blank");
+      const newWindow = window.open(
+        fileURL,
+        "_blank"
+      );
+
+      if (!newWindow) {
+
+        window.URL.revokeObjectURL(fileURL);
+
+        setError("Please allow pop-ups to view this report.");
+
+        return;
+
+      }
 
       setTimeout(() => {
+
         window.URL.revokeObjectURL(fileURL);
+
       }, 60000);
 
     } catch (err) {
 
-      console.error(err);
+      console.error("View Report Error:", err);
 
-      setError("Unable to open medical report.");
+      setError(
+        err.response?.data?.message ||
+        "Unable to open medical report."
+      );
+
+    } finally {
+
+      setActionLoading(null);
 
     }
 
@@ -306,12 +417,15 @@ console.log("Selected File:", file);
 
 
   // =====================================================
-  // DOWNLOAD REPORT
+  // DOWNLOAD MEDICAL REPORT
   // =====================================================
 
   const handleDownload = async (report) => {
 
     try {
+
+      setActionLoading(`${report.reportId}-download`);
+      setError("");
 
       const response = await axios.get(
         `${API}/medical-reports/download/${report.reportId}`,
@@ -327,21 +441,29 @@ console.log("Selected File:", file);
       const link = document.createElement("a");
 
       link.href = url;
-      link.setAttribute("download", report.fileName);
+
+      link.download = report.fileName || "medical-report";
 
       document.body.appendChild(link);
 
       link.click();
 
-      link.remove();
+      document.body.removeChild(link);
 
       window.URL.revokeObjectURL(url);
 
     } catch (err) {
 
-      console.error(err);
+      console.error("Download Report Error:", err);
 
-      setError("Unable to download medical report.");
+      setError(
+        err.response?.data?.message ||
+        "Unable to download medical report."
+      );
+
+    } finally {
+
+      setActionLoading(null);
 
     }
 
@@ -349,7 +471,7 @@ console.log("Selected File:", file);
 
 
   // =====================================================
-  // DELETE REPORT
+  // DELETE MEDICAL REPORT
   // =====================================================
 
   const handleDelete = async () => {
@@ -357,6 +479,9 @@ console.log("Selected File:", file);
     if (!selectedReport) return;
 
     try {
+
+      setActionLoading("delete");
+      setError("");
 
       const response = await axios.delete(
         `${API}/medical-reports/delete/${selectedReport.reportId}`
@@ -376,13 +501,19 @@ console.log("Selected File:", file);
 
     } catch (err) {
 
-      console.error(err);
+      console.error("Delete Report Error:", err);
 
-      setError("Unable to delete medical report.");
+      setError(
+        err.response?.data?.message ||
+        "Unable to delete medical report."
+      );
 
     } finally {
 
+      setActionLoading(null);
+
       setDeleteDialog(false);
+
       setSelectedReport(null);
 
     }
@@ -391,7 +522,26 @@ console.log("Selected File:", file);
 
 
   // =====================================================
-  // LOADING
+  // FORMAT FILE SIZE
+  // =====================================================
+
+  const formatFileSize = (size) => {
+
+    if (!size) return "N/A";
+
+    if (size < 1024 * 1024) {
+
+      return `${(size / 1024).toFixed(2)} KB`;
+
+    }
+
+    return `${(size / (1024 * 1024)).toFixed(2)} MB`;
+
+  };
+
+
+  // =====================================================
+  // LOADING SCREEN
   // =====================================================
 
   if (loading) {
@@ -408,7 +558,7 @@ console.log("Selected File:", file);
         }}
       >
 
-        <CircularProgress />
+        <CircularProgress size={55} />
 
       </Box>
 
@@ -451,10 +601,10 @@ console.log("Selected File:", file);
           }}
         >
 
-          <Box
-            display="flex"
+          <Stack
+            direction="row"
             alignItems="center"
-            gap={2}
+            spacing={2}
           >
 
             <MedicalInformationIcon sx={{ fontSize: 45 }} />
@@ -474,9 +624,76 @@ console.log("Selected File:", file);
 
             </Box>
 
-          </Box>
+          </Stack>
 
         </Paper>
+
+
+        {/* PATIENT INFORMATION */}
+
+        {patient && (
+
+          <Paper
+            elevation={0}
+            sx={{
+              p: 3,
+              mt: 3,
+              borderRadius: 3,
+              border: "1px solid #E5EAF0"
+            }}
+          >
+
+            <Typography
+              variant="h6"
+              fontWeight="bold"
+              mb={2}
+            >
+              Patient Information
+            </Typography>
+
+            <Grid container spacing={2}>
+
+              <Grid item xs={12} sm={4}>
+
+                <Typography color="text.secondary" fontSize={13}>
+                  Patient Name
+                </Typography>
+
+                <Typography fontWeight="bold">
+                  {patient.patientName}
+                </Typography>
+
+              </Grid>
+
+              <Grid item xs={12} sm={4}>
+
+                <Typography color="text.secondary" fontSize={13}>
+                  Patient ID
+                </Typography>
+
+                <Typography fontWeight="bold">
+                  {patient.patientId}
+                </Typography>
+
+              </Grid>
+
+              <Grid item xs={12} sm={4}>
+
+                <Typography color="text.secondary" fontSize={13}>
+                  Email
+                </Typography>
+
+                <Typography fontWeight="bold">
+                  {patient.email || "N/A"}
+                </Typography>
+
+              </Grid>
+
+            </Grid>
+
+          </Paper>
+
+        )}
 
 
         {/* ALERTS */}
@@ -530,6 +747,7 @@ console.log("Selected File:", file);
             Upload Medical Report
           </Typography>
 
+
           <Grid container spacing={3}>
 
             <Grid item xs={12} md={4}>
@@ -543,6 +761,7 @@ console.log("Selected File:", file);
               />
 
             </Grid>
+
 
             <Grid item xs={12} md={4}>
 
@@ -570,6 +789,10 @@ console.log("Selected File:", file);
                   CT Scan
                 </MenuItem>
 
+                <MenuItem value="ECG">
+                  ECG
+                </MenuItem>
+
                 <MenuItem value="Prescription">
                   Prescription
                 </MenuItem>
@@ -581,6 +804,7 @@ console.log("Selected File:", file);
               </TextField>
 
             </Grid>
+
 
             <Grid item xs={12} md={4}>
 
@@ -598,6 +822,7 @@ console.log("Selected File:", file);
                 {file ? file.name : "Choose Report File"}
 
                 <input
+                  key={fileInputKey}
                   type="file"
                   hidden
                   accept=".pdf,.jpg,.jpeg,.png"
@@ -608,6 +833,7 @@ console.log("Selected File:", file);
 
             </Grid>
 
+
             <Grid item xs={12}>
 
               <Button
@@ -617,7 +843,7 @@ console.log("Selected File:", file);
                     ? <CircularProgress size={20} color="inherit" />
                     : <CloudUploadIcon />
                 }
-                disabled={uploading}
+                disabled={uploading || !patient}
                 onClick={handleUpload}
                 sx={{
                   px: 4,
@@ -633,6 +859,7 @@ console.log("Selected File:", file);
             </Grid>
 
           </Grid>
+
 
           <Typography
             variant="caption"
@@ -650,14 +877,30 @@ console.log("Selected File:", file);
 
         <Box mt={5}>
 
-          <Typography
-            variant="h5"
-            fontWeight="bold"
+          <Stack
+            direction="row"
+            justifyContent="space-between"
+            alignItems="center"
             mb={2}
           >
-            My Medical Reports
 
-          </Typography>
+            <Typography
+              variant="h5"
+              fontWeight="bold"
+            >
+              My Medical Reports
+            </Typography>
+
+            <Button
+              variant="outlined"
+              startIcon={<RefreshIcon />}
+              onClick={loadPage}
+            >
+              Refresh
+            </Button>
+
+          </Stack>
+
 
           <TableContainer
             component={Paper}
@@ -703,6 +946,7 @@ console.log("Selected File:", file);
 
               </TableHead>
 
+
               <TableBody>
 
                 {reports.length === 0 ? (
@@ -728,16 +972,16 @@ console.log("Selected File:", file);
                   reports.map(report => (
 
                     <TableRow
-                      key={report._id}
+                      key={report.reportId || report._id}
                       hover
                     >
 
                       <TableCell>
 
-                        <Box
-                          display="flex"
+                        <Stack
+                          direction="row"
                           alignItems="center"
-                          gap={1}
+                          spacing={1}
                         >
 
                           {report.fileName?.toLowerCase().endsWith(".pdf")
@@ -749,9 +993,10 @@ console.log("Selected File:", file);
                             {report.reportName}
                           </Typography>
 
-                        </Box>
+                        </Stack>
 
                       </TableCell>
+
 
                       <TableCell>
 
@@ -764,56 +1009,74 @@ console.log("Selected File:", file);
 
                       </TableCell>
 
+
                       <TableCell>
                         {report.fileName}
                       </TableCell>
 
-                      <TableCell>
-                        {report.uploadDate
-                          ? new Date(report.uploadDate).toLocaleDateString()
-                          : "N/A"}
-                      </TableCell>
 
                       <TableCell>
-                        {report.fileSize
-                          ? `${(report.fileSize / 1024).toFixed(1)} KB`
-                          : "N/A"}
+
+                        {report.uploadDate
+                          ? new Date(report.uploadDate).toLocaleDateString("en-IN")
+                          : "N/A"
+                        }
+
                       </TableCell>
+
+
+                      <TableCell>
+                        {formatFileSize(report.fileSize)}
+                      </TableCell>
+
 
                       <TableCell align="center">
 
-                        <IconButton
-                          color="primary"
-                          onClick={() => handleView(report.reportId)}
-                          title="View Report"
+                        <Stack
+                          direction="row"
+                          justifyContent="center"
+                          spacing={1}
                         >
 
-                          <VisibilityIcon />
+                          <IconButton
+                            color="primary"
+                            disabled={actionLoading !== null}
+                            onClick={() => handleView(report)}
+                            title="View Report"
+                          >
 
-                        </IconButton>
+                            <VisibilityIcon />
 
-                        <IconButton
-                          color="success"
-                          onClick={() => handleDownload(report)}
-                          title="Download Report"
-                        >
+                          </IconButton>
 
-                          <DownloadIcon />
 
-                        </IconButton>
+                          <IconButton
+                            color="success"
+                            disabled={actionLoading !== null}
+                            onClick={() => handleDownload(report)}
+                            title="Download Report"
+                          >
 
-                        <IconButton
-                          color="error"
-                          onClick={() => {
-                            setSelectedReport(report);
-                            setDeleteDialog(true);
-                          }}
-                          title="Delete Report"
-                        >
+                            <DownloadIcon />
 
-                          <DeleteIcon />
+                          </IconButton>
 
-                        </IconButton>
+
+                          <IconButton
+                            color="error"
+                            disabled={actionLoading !== null}
+                            onClick={() => {
+                              setSelectedReport(report);
+                              setDeleteDialog(true);
+                            }}
+                            title="Delete Report"
+                          >
+
+                            <DeleteIcon />
+
+                          </IconButton>
+
+                        </Stack>
 
                       </TableCell>
 
@@ -860,6 +1123,7 @@ console.log("Selected File:", file);
             <Button
               color="error"
               variant="contained"
+              disabled={actionLoading === "delete"}
               onClick={handleDelete}
             >
               Delete

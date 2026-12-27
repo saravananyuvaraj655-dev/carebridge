@@ -1044,6 +1044,106 @@ app.post("/consultations", async (req, res) => {
   }
 });
 
+
+// =====================================================
+// DOCTOR - GET PATIENT DETAILS
+// =====================================================
+
+app.get("/doctor/patient/:patientId", async (req, res) => {
+  try {
+    const { patientId } = req.params;
+    const { appointmentId } = req.query;
+
+    if (!patientId || !appointmentId) {
+      return res.status(400).json({
+        success: false,
+        message: "Patient ID and Appointment ID are required"
+      });
+    }
+
+    if (!mongoose.isValidObjectId(appointmentId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid appointment ID"
+      });
+    }
+
+    // Get latest doctor login
+    const lastLogin = await LoginLog.findOne({
+      role: "doctor"
+    }).sort({ createdAt: -1 });
+
+    if (!lastLogin || !lastLogin.DoctorId) {
+      return res.status(401).json({
+        success: false,
+        message: "Doctor login not found"
+      });
+    }
+
+    // Verify appointment belongs to this doctor and patient
+    const appointment = await Appointment.findOne({
+      _id: appointmentId,
+      patientId: patientId,
+      "doctor.doctorId": lastLogin.DoctorId
+    }).lean();
+
+    if (!appointment) {
+      return res.status(404).json({
+        success: false,
+        message: "Appointment not found for this doctor and patient"
+      });
+    }
+
+    // Retrieve actual patient information
+    const patient = await Patient.findOne({
+      patientId: patientId
+    }).select("-password").lean();
+
+    if (!patient) {
+      return res.status(404).json({
+        success: false,
+        message: "Patient not found"
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+
+      patient: {
+        patientId: patient.patientId,
+        name: patient.name,
+        email: patient.email,
+        phone: patient.phone,
+        age: patient.age,
+        gender: patient.gender,
+        bloodGroup: patient.bloodGroup,
+        medicalHistory: patient.medicalHistory
+      },
+
+     appointment: {
+  appointmentId: appointment._id,
+  appointmentDate: appointment.appointmentDate,
+  appointmentTime: appointment.appointmentTime,
+  hospital: appointment.hospital,
+  doctor: appointment.doctor,
+  disease: appointment.disease,
+  specialist: appointment.specialist,
+  status: appointment.status
+}
+    });
+
+  } catch (error) {
+    console.error("Doctor Patient Details Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to retrieve patient information",
+      error: error.message
+    });
+  }
+});
+
+
 app.get("/consultations/patient", async (req, res) => {
   try {
 
