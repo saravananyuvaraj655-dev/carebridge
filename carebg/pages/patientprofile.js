@@ -729,8 +729,6 @@ export default function PatientProfile() {
 
       </Box>
 
-      {/* NOTIFICATION */}
-
       <Snackbar
         open={notification.open}
         autoHideDuration={4000}
