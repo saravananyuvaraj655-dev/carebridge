@@ -312,7 +312,6 @@ const quickActions = [
     ))}
   </Grid>
 </Box>
-
     </Box>
   );
 }
