@@ -289,124 +289,232 @@ def home():
 # =====================================================
 # COMMON ENTITY EXTRACTION
 # =====================================================
+# =====================================================
+# MEDICAL ENTITY EXTRACTION - CLEANED
+# =====================================================
+
+MEDICAL_KEYWORDS = {
+
+    # Symptoms
+    "fever", "cough", "headache", "dizziness",
+    "fatigue", "tiredness", "weakness",
+    "vomiting", "nausea", "pain", "chest pain",
+    "shortness of breath", "breathlessness",
+    "thirst", "frequent urination",
+    "abdominal pain", "diarrhea", "constipation",
+
+    # Blood tests
+    "hemoglobin", "haemoglobin", "wbc",
+    "platelet", "rbc", "neutrophils",
+    "lymphocytes", "glucose", "cholesterol",
+    "triglycerides", "creatinine", "urea",
+    "bilirubin", "sgot", "sgpt", "ast", "alt",
+
+    # Medical conditions
+    "anemia", "anaemia", "diabetes",
+    "hypertension", "hypotension",
+    "infection", "inflammation",
+    "asthma", "pneumonia",
+    "kidney disease", "liver disease",
+    "heart disease", "cardiovascular disease",
+
+    # Medical terms
+    "blood pressure", "blood sugar",
+    "heart rate", "oxygen saturation",
+    "respiratory rate", "ecg",
+    "infection", "diagnosis"
+}
+
 
 def extract_entities(text):
 
-    results = ner_pipeline(text)
+    if not text or not text.strip():
+        return []
 
-    entities = []
+    try:
 
-    seen_entities = set()
+        model_results = ner_pipeline(text)
 
-    for item in results:
+        # Sort entities by their original text position
 
-        entity_text = item["word"].strip()
-
-        entity_label = item["entity_group"]
-
-        confidence = float(item["score"])
-
-        entity_text = entity_text.replace("##", "")
-
-        entity_text = re.sub(
-            r"\s+",
-            " ",
-            entity_text
-        ).strip()
-
-        if not entity_text:
-            continue
-
-        if confidence < CONFIDENCE_THRESHOLD:
-            continue
-
-        unique_key = (
-            entity_text.lower(),
-            entity_label
+        model_results = sorted(
+            model_results,
+            key=lambda item: item.get("start", 0)
         )
 
-        if unique_key in seen_entities:
-            continue
+        merged_entities = []
 
-        seen_entities.add(unique_key)
+        current_group = None
 
-        entities.append({
+        # Combine adjacent fragmented tokens
 
-            "text": entity_text,
+        for item in model_results:
 
-            "label": entity_label,
+            start = item.get("start")
+            end = item.get("end")
 
-            "confidence": round(
-                confidence,
-                4
+            if start is None or end is None:
+                continue
+
+            label = item.get("entity_group", "UNKNOWN")
+
+            confidence = float(item.get("score", 0))
+
+            if confidence < CONFIDENCE_THRESHOLD:
+                continue
+
+            if current_group is None:
+
+                current_group = {
+                    "start": start,
+                    "end": end,
+                    "label": label,
+                    "scores": [confidence]
+                }
+
+            elif (
+                start <= current_group["end"] + 2
+                and label == current_group["label"]
+            ):
+
+                current_group["end"] = max(
+                    current_group["end"],
+                    end
+                )
+
+                current_group["scores"].append(confidence)
+
+            else:
+
+                merged_entities.append(current_group)
+
+                current_group = {
+                    "start": start,
+                    "end": end,
+                    "label": label,
+                    "scores": [confidence]
+                }
+
+        if current_group:
+            merged_entities.append(current_group)
+
+        # Reconstruct text and filter irrelevant entities
+
+        cleaned_entities = []
+
+        seen = set()
+
+        for group in merged_entities:
+
+            entity_text = text[
+                group["start"]:group["end"]
+            ].strip()
+
+            entity_text = re.sub(
+                r"\s+",
+                " ",
+                entity_text
             )
 
-        })
+            if len(entity_text) < 3:
+                continue
 
-    return entities
+            normalized_text = entity_text.lower()
 
+            # Keep only medically relevant terms
+
+            is_medical = any(
+                keyword in normalized_text
+                for keyword in MEDICAL_KEYWORDS
+            )
+
+            if not is_medical:
+                continue
+
+            if normalized_text in seen:
+                continue
+
+            seen.add(normalized_text)
+
+            cleaned_entities.append({
+
+                "text": entity_text,
+
+                "label": group["label"],
+
+                "confidence": round(
+                    sum(group["scores"]) /
+                    len(group["scores"]),
+                    4
+                )
+
+            })
+
+        return cleaned_entities
+
+    except Exception as e:
+
+        print("Entity Extraction Error:", str(e))
+
+        return []
 
 # =====================================================
 # PATIENT INFORMATION EXTRACTION
 # =====================================================
-
 def extract_patient_info(text):
 
     patient_info = {
-
         "patientId": None,
-
         "age": None,
-
         "gender": None,
-
         "reportDate": None
-
     }
 
     patterns = {
+        "patientId": [
+            r"Patient\s*ID\s*[:\-]?\s*([A-Za-z0-9_-]+)",
+            r"Patient\s*No\.?\s*[:\-]?\s*([A-Za-z0-9_-]+)",
+            r"ID\s*[:\-]?\s*([A-Za-z0-9_-]+)"
+        ],
 
-        "patientId": (
-            r"Patient\s*ID\s*[:\-]?\s*"
-            r"([A-Za-z0-9_-]+)"
-        ),
+        "age": [
+            r"\bAge\s*[:\-]?\s*(\d+\s*(?:years?|yrs?)?)",
+            r"\bAge\s*[:\-]?\s*(\d+)"
+        ],
 
-        "age": (
-            r"\bAge\s*[:\-]?\s*"
-            r"(\d+\s*(?:years?|yrs?)?)"
-        ),
+        "gender": [
+            r"\bGender\s*[:\-]?\s*(Male|Female)\b",
+            r"\bSex\s*[:\-]?\s*(Male|Female)\b"
+        ],
 
-        "gender": (
-            r"\bGender\s*[:\-]?\s*"
-            r"(Male|Female)\b"
-        ),
-
-        "reportDate": (
-            r"\bReport\s*Date\s*[:\-]?\s*"
-            r"([^\n]+)"
-        )
-
+        "reportDate": [
+            r"Report\s*Date\s*[:\-]?\s*([^\n]+)",
+            r"Date\s*of\s*Report\s*[:\-]?\s*([^\n]+)",
+            r"Collection\s*Date\s*[:\-]?\s*([^\n]+)"
+        ]
     }
 
-    for key, pattern in patterns.items():
+    for key, pattern_list in patterns.items():
 
-        match = re.search(
-            pattern,
-            text,
-            re.IGNORECASE
-        )
+        for pattern in pattern_list:
 
-        if match:
+            match = re.search(
+                pattern,
+                text,
+                re.IGNORECASE
+            )
 
-            value = match.group(1).strip()
+            if match:
 
-            if key == "gender":
-                value = value.lower()
+                value = match.group(1).strip()
 
-            patient_info[key] = value
+                if key == "gender":
+                    value = value.lower()
+
+                patient_info[key] = value
+                break
 
     return patient_info
-
 
 # =====================================================
 # SYMPTOM EXTRACTION API
@@ -604,54 +712,48 @@ def extract_image_text(file_path):
 # LABORATORY VALUE EXTRACTION
 # Supports same-line and multi-line PDF layouts
 # =====================================================
-
 def extract_lab_values(text):
 
     results = []
-
     lines = [
         line.strip()
         for line in text.splitlines()
         if line.strip()
     ]
 
+    unit_defaults = {
+        "RBC Count": "million cells/mcL",
+        "Neutrophils": "%",
+        "Lymphocytes": "%"
+    }
+
     number_pattern = re.compile(
-        r"^[:\-]?\s*"
         r"([-+]?\d+(?:,\d{3})*(?:\.\d+)?)"
-        r"\s*"
-        r"([A-Za-z/%µμ]+(?:\s*/\s*[A-Za-z]+)?)?$",
-        re.IGNORECASE
     )
 
     matched_tests = set()
 
-    unit_defaults = {
-
-        "RBC Count": "million cells/mcL",
-
-        "Neutrophils": "%",
-
-        "Lymphocytes": "%"
-
-    }
-
     for i, line in enumerate(lines):
 
         matched_test = None
+        matched_alias = None
 
-        # Find the longest matching test name
+        # Find matching laboratory test name
+
         for test_name, aliases in LAB_TESTS.items():
 
-            for alias in sorted(
-                aliases,
-                key=len,
-                reverse=True
-            ):
+            for alias in sorted(aliases, key=len, reverse=True):
 
-                if line.lower() == alias.lower():
+                pattern = (
+                    r"^\s*" +
+                    re.escape(alias) +
+                    r"(?:\s*[:\-]|\s+|$)"
+                )
+
+                if re.search(pattern, line, re.IGNORECASE):
 
                     matched_test = test_name
-
+                    matched_alias = alias
                     break
 
             if matched_test:
@@ -663,69 +765,53 @@ def extract_lab_values(text):
         if matched_test in matched_tests:
             continue
 
-        # Look for a result on the same line or next lines
-        candidate_lines = [line]
+        # Check same line first
 
-        candidate_lines.extend(
-            lines[i + 1:min(i + 4, len(lines))]
+        remaining_text = re.sub(
+            r"^\s*" + re.escape(matched_alias),
+            "",
+            line,
+            count=1,
+            flags=re.IGNORECASE
         )
 
-        value_match = None
+        value_match = number_pattern.search(remaining_text)
 
-        for candidate in candidate_lines:
+        source_line = line
 
-            if candidate == line:
-                continue
+        # If no value on the same line, check next lines
 
-            value_match = number_pattern.match(
-                candidate
-            )
+        if not value_match:
 
-            if value_match:
-                break
+            for j in range(i + 1, min(i + 4, len(lines))):
+
+                candidate = lines[j]
+
+                value_match = number_pattern.search(candidate)
+
+                if value_match:
+                    source_line += " | " + candidate
+                    break
 
         if not value_match:
             continue
 
-        value = value_match.group(1)
+        value = value_match.group(1).replace(",", "")
+
+        # Extract unit from source text
+
+        unit_match = re.search(
+            r"(g/dL|mg/dL|cells/mcL|million cells/mcL|U/L|"
+            r"mmol/L|%|mIU/L|mL/min)",
+            source_line,
+            re.IGNORECASE
+        )
 
         unit = (
-            value_match.group(2) or ""
-        ).replace(" ", "")
-
-        # Check for unit on the following line
-        if not unit and candidate != line:
-
-            try:
-
-                candidate_index = lines.index(
-                    candidate,
-                    i + 1
-                )
-
-                if candidate_index + 1 < len(lines):
-
-                    possible_unit = lines[
-                        candidate_index + 1
-                    ]
-
-                    if re.fullmatch(
-                        r"[A-Za-z/%µμ]+(?:/[A-Za-z]+)?",
-                        possible_unit
-                    ):
-
-                        unit = possible_unit
-
-            except ValueError:
-                pass
-
-        # Use known unit when the report omits it
-        if not unit:
-
-            unit = unit_defaults.get(
-                matched_test,
-                ""
-            )
+            unit_match.group(1)
+            if unit_match
+            else unit_defaults.get(matched_test, "")
+        )
 
         results.append({
 
@@ -735,14 +821,13 @@ def extract_lab_values(text):
 
             "unit": unit,
 
-            "sourceLine": line + " | " + value
+            "sourceLine": source_line
 
         })
 
         matched_tests.add(matched_test)
 
     return results[:100]
-
 
 # =====================================================
 # LAB RESULT INTERPRETATION
@@ -849,6 +934,9 @@ def interpret_lab_results(
 # =====================================================
 # MEDICAL REPORT ANALYSIS API
 # =====================================================
+# =====================================================
+# MEDICAL REPORT ANALYSIS API
+# =====================================================
 
 @app.route("/analyzeReport", methods=["POST"])
 def analyze_report():
@@ -858,7 +946,7 @@ def analyze_report():
     try:
 
         # ---------------------------------------------
-        # VALIDATE FILE
+        # STEP 1: VALIDATE UPLOADED FILE
         # ---------------------------------------------
 
         if "report" not in request.files:
@@ -901,7 +989,7 @@ def analyze_report():
             }), 400
 
         # ---------------------------------------------
-        # SAVE TEMPORARY FILE
+        # STEP 2: SAVE TEMPORARY FILE
         # ---------------------------------------------
 
         temporary_file = os.path.join(
@@ -912,12 +1000,14 @@ def analyze_report():
 
         )
 
-        uploaded_file.save(
-            temporary_file
-        )
+        uploaded_file.save(temporary_file)
+
+        print("\n========== MEDICAL REPORT ANALYSIS ==========")
+
+        print("Uploaded File:", uploaded_file.filename)
 
         # ---------------------------------------------
-        # EXTRACT TEXT
+        # STEP 3: EXTRACT REPORT TEXT
         # ---------------------------------------------
 
         if extension == ".pdf":
@@ -941,130 +1031,196 @@ def analyze_report():
                 "success": False,
 
                 "message": (
-                    "Unable to extract text. "
-                    "Please upload a clearer report."
+                    "Unable to extract text from this report. "
+                    "Please upload a clearer PDF or image."
                 )
 
             }), 422
 
         # ---------------------------------------------
-        # LIMIT MODEL INPUT
+        # STEP 4: LIMIT TEXT LENGTH
         # ---------------------------------------------
 
         extracted_text = extracted_text[
             :MAX_TEXT_LENGTH
         ]
 
+        print("\nEXTRACTED REPORT TEXT:")
+        print(extracted_text[:5000])
+
         # ---------------------------------------------
-        # PATIENT INFORMATION
+        # STEP 5: EXTRACT PATIENT INFORMATION
         # ---------------------------------------------
 
         patient_info = extract_patient_info(
             extracted_text
         )
 
+        print("\nPATIENT INFORMATION:")
+        print(patient_info)
+
         # ---------------------------------------------
-        # BIOMEDICAL ENTITY EXTRACTION
+        # STEP 6: BIOMEDICAL ENTITY EXTRACTION
         # ---------------------------------------------
 
         medical_entities = extract_entities(
             extracted_text
         )
 
+        print("\nMEDICAL ENTITIES:")
+        print(medical_entities)
+
         # ---------------------------------------------
-        # LAB VALUE EXTRACTION
+        # STEP 7: EXTRACT LABORATORY VALUES
         # ---------------------------------------------
 
         lab_results = extract_lab_values(
             extracted_text
         )
 
+        print("\nEXTRACTED LABORATORY RESULTS:")
+        print(lab_results)
+
         # ---------------------------------------------
-        # LAB RESULT INTERPRETATION
+        # STEP 8: INTERPRET LABORATORY RESULTS
         # ---------------------------------------------
 
         interpreted_results = interpret_lab_results(
 
             lab_results,
 
-            gender=patient_info["gender"]
+            gender=patient_info.get("gender")
 
         )
 
+        print("\nINTERPRETED LAB RESULTS:")
+        print(interpreted_results)
+
         # ---------------------------------------------
-        # RESPONSE
+        # STEP 9: GENERATE MEDICAL SUMMARY
         # ---------------------------------------------
+
+        medical_summary = generate_medical_summary(
+            interpreted_results
+        )
+
+        print("\nMEDICAL FINDINGS SUMMARY:")
+        print(medical_summary)
+
+        # ---------------------------------------------
+        # STEP 10: BUILD ANALYSIS RESPONSE
+        # ---------------------------------------------
+
+        analysis = {
+
+            # Patient information
+
+            "patientInfo": patient_info,
+
+            # Original extracted report text
+
+            "extractedText": extracted_text,
+
+            # BioBERT entities
+
+            "medicalEntities": medical_entities,
+
+            "entityCount": len(
+                medical_entities
+            ),
+
+            # Laboratory results
+
+            "labResults": interpreted_results,
+
+            "labResultCount": len(
+                interpreted_results
+            ),
+
+            # Medical findings summary
+
+            "medicalSummary": medical_summary
+
+        }
+
+        # ---------------------------------------------
+        # STEP 11: FINAL JSON RESPONSE
+        # ---------------------------------------------
+
+        print("\nAnalysis completed successfully.")
+
+        print("=============================================\n")
 
         return jsonify({
 
             "success": True,
 
             "message": (
-                "Medical report analysis completed."
+                "Medical report analysis completed successfully."
             ),
 
-            "analysis": {
-
-                "patientInfo": patient_info,
-
-                "extractedText": extracted_text,
-
-                "medicalEntities": medical_entities,
-
-                "labResults": interpreted_results,
-
-                "entityCount": len(
-                    medical_entities
-                ),
-
-                "labResultCount": len(
-                    interpreted_results
-                )
-
-            },
+            "analysis": analysis,
 
             "disclaimer": (
-                "AI-extracted information may contain errors. "
-                "Reference ranges are general screening values "
-                "and may not match the reporting laboratory. "
-                "Verify all findings against the original report "
-                "and obtain clinician review. This system does "
-                "not provide a medical diagnosis."
+
+                "This AI-assisted analysis extracts information "
+                "from the uploaded medical report. Laboratory "
+                "reference ranges are general screening values "
+                "and may differ from the reporting laboratory. "
+                "Some extracted values or entities may contain "
+                "errors. All results must be verified against "
+                "the original report and reviewed by a qualified "
+                "healthcare professional. This system does not "
+                "provide a medical diagnosis or treatment."
+
             )
 
         }), 200
 
+    # ---------------------------------------------
+    # ERROR HANDLING
+    # ---------------------------------------------
+
     except Exception as e:
 
-        print(
-            "Medical Report Analysis Error:",
-            str(e)
-        )
+        print("\nMEDICAL REPORT ANALYSIS ERROR:")
+        print(str(e))
 
         return jsonify({
 
             "success": False,
 
-            "message": str(e)
+            "message": (
+                "Medical report analysis failed."
+            ),
+
+            "error": str(e)
 
         }), 500
 
-    finally:
+    # ---------------------------------------------
+    # DELETE TEMPORARY FILE
+    # ---------------------------------------------
 
-        # ---------------------------------------------
-        # REMOVE TEMPORARY FILE
-        # ---------------------------------------------
+    finally:
 
         if (
             temporary_file and
             os.path.exists(temporary_file)
         ):
 
-            os.remove(
-                temporary_file
-            )
+            try:
 
+                os.remove(temporary_file)
 
+                print("Temporary report file removed.")
+
+            except Exception as cleanup_error:
+
+                print(
+                    "Temporary file cleanup error:",
+                    str(cleanup_error)
+                )
 # =====================================================
 # FILE SIZE ERROR HANDLER
 # =====================================================
@@ -1079,7 +1235,162 @@ def file_too_large(error):
         "message": "File size exceeds the 5 MB limit."
 
     }), 413
+# =====================================================
+# MEDICAL FINDINGS SUMMARY
+# =====================================================
 
+def generate_medical_summary(lab_results):
+
+    categories = {
+
+        "Blood Count": [
+            "Hemoglobin",
+            "Total WBC Count",
+            "Platelet Count",
+            "RBC Count",
+            "Neutrophils",
+            "Lymphocytes"
+        ],
+
+        "Blood Glucose": [
+            "Fasting Blood Sugar",
+            "Random Blood Sugar"
+        ],
+
+        "Lipid Profile": [
+            "Total Cholesterol",
+            "HDL Cholesterol",
+            "LDL Cholesterol",
+            "Triglycerides"
+        ],
+
+        "Kidney Function": [
+            "Blood Urea",
+            "Serum Creatinine"
+        ],
+
+        "Liver Function": [
+            "SGOT (AST)",
+            "SGPT (ALT)",
+            "Total Bilirubin"
+        ]
+
+    }
+
+    summary = []
+
+    total_results = len(lab_results)
+
+    abnormal_results = [
+        item for item in lab_results
+        if item["status"] in [
+            "Above Reference Range",
+            "Below Reference Range"
+        ]
+    ]
+
+    normal_results = [
+        item for item in lab_results
+        if item["status"] == "Within Reference Range"
+    ]
+
+    unavailable_results = [
+        item for item in lab_results
+        if item["status"] == "Reference Range Unavailable"
+    ]
+
+    for category, test_names in categories.items():
+
+        category_results = [
+            item for item in lab_results
+            if item["testName"] in test_names
+        ]
+
+        if not category_results:
+            continue
+
+        abnormal = [
+            item for item in category_results
+            if item["status"] in [
+                "Above Reference Range",
+                "Below Reference Range"
+            ]
+        ]
+
+        normal = [
+            item for item in category_results
+            if item["status"] == "Within Reference Range"
+        ]
+
+        unavailable = [
+            item for item in category_results
+            if item["status"] == "Reference Range Unavailable"
+        ]
+
+        if abnormal:
+
+            description = (
+                f"{len(abnormal)} of "
+                f"{len(category_results)} extracted values "
+                "are outside the configured reference ranges."
+            )
+
+        elif unavailable and not normal:
+
+            description = (
+                "Reference range comparison is unavailable "
+                "for these extracted values."
+            )
+
+        else:
+
+            description = (
+                "No extracted values in this category "
+                "were outside the configured reference ranges."
+            )
+
+        summary.append({
+
+            "category": category,
+
+            "description": description,
+
+            "totalTests": len(category_results),
+
+            "abnormalCount": len(abnormal),
+
+            "normalCount": len(normal),
+
+            "unavailableCount": len(unavailable),
+
+            "findings": abnormal,
+
+            "normalResults": normal,
+
+            "unavailableResults": unavailable
+
+        })
+
+    return {
+
+        "totalResults": total_results,
+
+        "abnormalCount": len(abnormal_results),
+
+        "normalCount": len(normal_results),
+
+        "unavailableCount": len(unavailable_results),
+
+        "categories": summary,
+
+        "abnormalResults": abnormal_results,
+
+        "message": (
+            "Laboratory findings have been grouped "
+            "for clinician review."
+        )
+
+    }
 
 # =====================================================
 # RUN SERVER
